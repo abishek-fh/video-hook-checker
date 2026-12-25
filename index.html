@@ -193,17 +193,19 @@ async function listen(f){
   }catch{if(job===id)note("Couldn't listen on this device. Paste the script instead.")}
 }
 
+const GREETING=/^(hi|hello|welcome|good (morning|afternoon|evening)|hey (everyone|everybody|guys|all|there)|in this video|today (we|i))\b/i;
 // Simple measured rules. They do not judge whether the idea is good.
 function basics({D,W,H,script}){
   const lines=(script.match(/[^.!?\n]+[.!?]*/g)||[]).map(x=>x.trim()).filter(x=>/[a-z0-9]/i.test(x)),count=x=>x.split(/\s+/).filter(w=>/[a-z0-9]/i.test(w)).length;
   const rows=[],add=(name,result,note,fix='')=>rows.push({name,result,note,fix}),level=(v,good,ok)=>v<=good?'pass':v<=ok?'almost':'fail';
   const secs=Math.round(D),pace=count(script)/D,ratio=W/H;
-  add('Length',level(D,30,60),'The video is '+secs+' seconds long.','Aim for 30 seconds or less.');
+  add('Length',level(D,30,60),'The video is '+secs+' seconds long.','Cut about '+Math.max(1,secs-30)+(secs-30>1?' seconds':' second')+' to get it down to 30.');
   add('Fits a phone screen',ratio<=.6?'pass':ratio<1?'almost':'fail','The video is '+W+' by '+H+'.','Export it as 1080 by 1920.');
   if(!lines.length){for(const n of ['Opening line','Speaking speed','Sentence length','Next step'])add(n,'unsure','There is no script to check.');return rows}
-  const first=lines[0],n=count(first),greet=/^(hi|hello|welcome|good (morning|afternoon|evening)|hey (everyone|everybody|guys|all|there)|in this video|today (we|i))\b/i.test(first);
-  add('Opening line',greet?'fail':level(n,8,12),'"'+first+'" '+(greet?'is a slow start.':'is '+n+(n===1?' word.':' words.')),greet?'Skip the greeting. Open on the problem or the surprise.':'Cut it to 8 words or fewer.');
-  add('Speaking speed',level(pace,2.7,3.2),'About '+pace.toFixed(1)+' words a second.','Cut some words, or give the lines more time.');
+  const first=lines[0],n=count(first),greet=GREETING.test(first);
+  const next=lines[1]&&count(lines[1])>2&&count(lines[1])<=8&&!/^(my name|i'm|i am|we're|we are|this is|so|and|but|today)\b/i.test(lines[1])&&!GREETING.test(lines[1])?lines[1]:'';
+  add('Opening line',greet?'fail':level(n,8,12),'"'+first+'" '+(greet?'is a slow start.':'is '+n+(n===1?' word.':' words.')),greet?'Skip the greeting. '+(next?'You could start with your next line: "'+next+'"':'Open on the problem or the surprise.'):'Cut '+(n-8)+(n===9?' word':' words')+' to get it down to 8.');
+  add('Speaking speed',level(pace,2.7,3.2),'About '+pace.toFixed(1)+' words a second.','Cut about '+Math.max(1,Math.ceil(count(script)-2.7*D))+' words, or give the lines more time.');
   const long=lines.reduce((a,x)=>count(x)>count(a)?x:a),m=count(long);
   add('Sentence length',level(m,12,18),'The longest sentence has '+m+' words'+(m>12?': "'+long+'"':'.'),'Split it into two short sentences.');
   const end=lines.slice(-2).reverse().find(x=>/\b(book|order|call|tap|click|visit|try|download|follow|message|text|sign up|join|start|get|shop|buy|scan|reply|comment|learn more|find out)\b/i.test(x));
@@ -212,9 +214,9 @@ function basics({D,W,H,script}){
 }
 function verdict(rows){
   const f=rows.filter(x=>x.result==='fail').length,a=rows.filter(x=>x.result==='almost').length;
-  if(f)return f===1?'One basic to fix':f+' basics to fix';
+  if(f)return f+a===1?'1 thing to fix':f+a+' things to fix';
   if(rows.some(x=>x.result==='unsure'))return 'Add the script to finish';
-  return a?'Basics are nearly there':'Basics look good';
+  return a?a+(a===1?' thing':' things')+' could be better':'Basics look good';
 }
 function copier(label,text){const b=el('button','',label);b.type='button';b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Copied'}catch{b.textContent="Couldn't copy"}setTimeout(()=>b.textContent=label,1600)};return b}
 // Points add up to 10. "Nearly" earns half. The opening line counts most.
@@ -224,6 +226,19 @@ function decision(rows){
   const score=Math.floor(rows.reduce((a,x)=>a+POINTS[x.name]*({pass:1,almost:.5}[x.result]||0),0));
   const yes=score>=PASS_MARK&&!rows.some(x=>x.result==='fail');
   return{score,label:yes?'Approved':'Not approved',tone:yes?'pass':'fail'};
+}
+// Fixes in the order that helps most, and how many of them it takes to be approved.
+function plan(rows){
+  const fixes=rows.filter(c=>c.result==='almost'||c.result==='fail').sort((a,b)=>(b.result==='fail')-(a.result==='fail')||POINTS[b.name]-POINTS[a.name]);
+  const after=k=>decision(rows.map(c=>fixes.slice(0,k).includes(c)?{...c,result:'pass'}:c));
+  let need=0;while(need<fixes.length&&after(need).tone!=='pass')need++;
+  return{fixes,need,score:after(need).score};
+}
+// Phones give videos random names, so those are described by their opening line instead.
+function title(m){
+  const name=m.name.replace(/\.[a-z0-9]{2,4}$/i,''),first=(m.script.match(/[^.!?\n]+/)||[''])[0].trim().replace(/,$/,'');
+  if(!/^[0-9a-f-]{16,}$|^[\d\s_.-]+$|^(img|vid|mov|mvi|pxl|dji|video|whatsapp|screen ?rec|rpreplay|trim)\b.*\d|^(img|vid|mov|mvi|pxl|dji)_/i.test(name))return name;
+  return first?'"'+(first.length>70?first.slice(0,70).replace(/\s+\S*$/,'')+'...':first)+'"':'';
 }
 function show(m,example){
   const rows=basics(m),o=$('out');o.replaceChildren();
@@ -242,17 +257,20 @@ function whatsapp(m,rows){
   const s=el('section','share'),label=el('label','',"Claude's reply (optional)"),box=el('textarea'),bar=el('div','float'),a=el('a','wa','Share on WhatsApp'),copy=el('button','','Copy feedback'),hint=el('p','hint');
   box.id='reply';label.htmlFor='reply';box.placeholder="Paste Claude's reply here to send it with the basic checks.";
   a.target='_blank';a.rel='noopener';copy.type='button';hint.setAttribute('role','status');
-  const v=decision(rows),fixes=rows.filter(c=>c.result==='almost'||c.result==='fail'),names=r=>rows.filter(c=>c.result===r).map(c=>c.name).join(', ');
-  const basic=['*Video check: '+m.name+'*\n*'+v.label+(v.score==null?'':': '+v.score+'/10')+'*\n'+verdict(rows),
-    fixes.length&&'*What to fix*\n\n'+fixes.map((c,i)=>(i+1)+'. *'+c.name+'*\n'+c.note+'\n*Fix:* '+c.fix).join('\n\n'),
-    names('pass')&&'*Already good*\n'+names('pass'),
-    names('unsure')&&'*Not checked (no script)*\n'+names('unsure')].filter(Boolean).join('\n\n');
+  const v=decision(rows),{fixes,need,score}=plan(rows),names=r=>rows.filter(c=>c.result===r).map(c=>c.name.toLowerCase()).join(', ');
+  const todo=v.score==null?'Add the script to get a score.':!fixes.length?'All 6 basic checks are good.':!need?'Good to go. '+(fixes.length===1?'One small change':'Small changes')+' would make it 10/10.':
+    (need===1?'Fix number 1':need===fixes.length?(need===2?'Fix both':'Fix all '+need):'Fix numbers 1 to '+need)+' below to get it approved at '+score+'/10.';
+  const basic=['*Video check: '+v.label+(v.score==null?'':', '+v.score+'/10')+'*\n'+(title(m)?title(m)+'\n':'')+'\n'+todo,
+    names('pass')&&'*Already good:* '+names('pass'),
+    fixes.length&&'*'+(need||v.score==null?'What to fix':'Could be better')+'*\n\n'+fixes.map((c,i)=>(i+1)+'. *'+c.name+'*\n'+c.note+'\n*Fix:* '+c.fix).join('\n\n'),
+    names('unsure')&&'*Not checked yet:* '+names('unsure')].filter(Boolean).join('\n\n');
+  const foot='\n\n_This checks the basics, not the idea itself._\nCheck your own video, free: '+location.origin+location.pathname;
   // WhatsApp uses single stars for bold and has no headings.
   const reply=()=>box.value.trim().replace(/^#{1,6}\s+(.+)$/gm,(_,t)=>'**'+t.replace(/\*\*/g,'')+'**').replace(/\*\*(.+?)\*\*/g,'*$1*');
   const link=t=>'https://wa.me/?text='+encodeURIComponent(t);
-  const full=()=>{const t=reply();return basic+(t?"\n\n*Claude's feedback*\n"+t:'')},tell=t=>{hint.textContent=t;hint.hidden=!t};
+  const full=()=>{const t=reply();return basic+(t?"\n\n*Claude's feedback*\n"+t:'')+foot},tell=t=>{hint.textContent=t;hint.hidden=!t};
   let long='',timer;
-  const update=()=>{const all=link(full());long=all.length>LINK_MAX?reply():'';a.href=long?link(basic):all;tell(long?"Claude's reply is too long to fill in. It will be copied, so paste it after the basic checks.":'')};
+  const update=()=>{const all=link(full());long=all.length>LINK_MAX?reply():'';a.href=long?link(basic+foot):all;tell(long?"Claude's reply is too long to fill in. It will be copied, so paste it after the basic checks.":'')};
   a.onclick=()=>{if(long)navigator.clipboard.writeText(long).then(()=>tell("Claude's reply is copied. Paste it into the chat after the basic checks."),()=>tell("Couldn't copy the reply. Copy it from the box and paste it into the chat."))};
   copy.onclick=()=>navigator.clipboard.writeText(full()).then(()=>{copy.textContent='Copied';clearTimeout(timer);timer=setTimeout(()=>copy.textContent='Copy feedback',2000)},()=>tell("Couldn't copy on this device. Use Share on WhatsApp instead."));
   box.oninput=update;update();bar.append(hint,a,copy);
