@@ -91,6 +91,10 @@ a.b{display:inline-flex;align-items:center;justify-content:center;text-decoratio
 .fresh{position:absolute;z-index:3;top:calc(20px + env(safe-area-inset-top));right:24px;min-height:44px;padding:0 18px 0 14px;border-radius:22px;background:#0b0808a8;font-weight:650;font-size:16px;display:flex;align-items:center;gap:8px}.fresh[hidden]{display:none}.fresh svg{width:16px}
 .last{padding:8px 0 48px}.last .b{flex:none}
 @media(max-width:820px){.fresh{top:calc(14px + env(safe-area-inset-top));right:12px;width:74px;padding:10px 0;flex-direction:column;gap:5px;font-size:14px;border-radius:18px}.mini .fresh{display:none}.last .b{width:100%}}
+.pill.snd{width:44px;padding:0;display:grid;place-items:center}.snd svg{width:22px}.snd .on,.loud .off{display:none}.loud .on{display:block}
+.reel video{position:absolute;inset:0}.reel{margin-inline:auto}.lt{color:var(--ink)}
+@media(max-width:820px){.side{justify-items:stretch}}
+.mini .snd,.snd[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -99,7 +103,7 @@ a.b{display:inline-flex;align-items:center;justify-content:center;text-decoratio
 <div class="top"><b id="topline"></b><button class="b p share" id="topshare" type="button"></button></div>
 <button class="fresh" id="fresh" type="button" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>New reel</button>
 <main class="app solo" id="app">
-<div class="side"><div class="hold"><div class="reel"><video id="vid" muted playsinline preload="auto"></video><button class="tap" id="tap" type="button" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 20 24" fill="#fff" aria-hidden="true"><path d="M1 1l18 11L1 23z"/></svg></button><button class="pill pp" id="pp" type="button" aria-label="Pause"><svg viewBox="0 0 20 20" fill="#fff" aria-hidden="true"><path class="pa" d="M4 2h4v16H4zM12 2h4v16h-4z"/><path class="pl" d="M4 1.5l14 8.5-14 8.5z"/></svg></button><button class="pill" id="pill" type="button">Play sound</button></div></div></div>
+<div class="side"><div class="hold"><div class="reel"><video id="vid" muted playsinline preload="auto"></video><button class="tap" id="tap" type="button" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 20 24" fill="#fff" aria-hidden="true"><path d="M1 1l18 11L1 23z"/></svg></button><button class="pill pp" id="pp" type="button" aria-label="Pause"><svg viewBox="0 0 20 20" fill="#fff" aria-hidden="true"><path class="pa" d="M4 2h4v16H4zM12 2h4v16h-4z"/><path class="pl" d="M4 1.5l14 8.5-14 8.5z"/></svg></button><button class="pill snd" id="pill" type="button" aria-label="Turn sound on"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" d="M2.5 7.5v5h3l4 3.5V4l-4 3.5z"/><path class="off" d="M13.5 7.5l5 5M18.5 7.5l-5 5"/><path class="on" d="M13 7.2a4 4 0 010 5.6M15.5 4.8a7.3 7.3 0 010 10.4"/></svg></button></div></div></div>
 <div id="out"></div>
 </main>
 <p class="toast" id="err" role="alert" hidden></p>
@@ -491,7 +495,7 @@ const COUNT=['','One thing','Two things','Three things','Four things','Five thin
 const TYPE=(more='')=>`<textarea id="typed" aria-label="Words in the reel" placeholder="Type the main words people say or see"></textarea><div class="acts"><button class="b p" type="button" data-act="typed" disabled>Check it</button>${more}</div>`;
 // The first words, and what is wrong or right with them.
 function hookSays(hook){
-  const quote=hook.note.match(/^"(.+?)" (?=on screen|is|has|sounds|asks|uses)/),spoken=hook.line||quote?.[1]||'',because=(quote?hook.note.slice(quote[0].length).replace(/^on screen /,'').replace(/^./,x=>'It '+x):hook.note).replace(' Watch the first 2 seconds. Would a busy owner stop?','').replace(PLAIN.trim(),'It could be a line from any advert, though.').replace('You said a busy owner would stop.','You said you\'d stop.').replace('You said a busy owner would not stop.','You said you\'d scroll past.');
+  const quote=hook.note.match(/^"(.+?)" (?=on screen|is|has|sounds|asks|uses)/),spoken=(hook.line||quote?.[1]||'').replace(/[,;:]$/,''),because=(quote?hook.note.slice(quote[0].length).replace(/^on screen /,'').replace(/^./,x=>'It '+x):hook.note).replace(' Watch the first 2 seconds. Would a busy owner stop?','').replace(PLAIN.trim(),'It could be a line from any advert, though.').replace('You said a busy owner would stop.','You said you\'d stop.').replace('You said a busy owner would not stop.','You said you\'d scroll past.');
   return{spoken,because};
 }
 // The message for the person who gets the reel: what they need to do, then what the reel says, then what is already checked.
@@ -848,7 +852,7 @@ $('undo').onclick=()=>$('edit').close();$('edit').onclose=undo;
 for(const g of document.querySelectorAll('dialog'))g.addEventListener('click',e=>{if(e.target===g)g.close()});
 $('file').onchange=e=>{pick(e.target.files[0]);e.target.value=''};
 {
-  const v=$('vid'),face=()=>{$('app').classList.toggle('still',v.paused);$('pp').setAttribute('aria-label',v.paused?'Play':'Pause');$('pill').textContent=v.muted?'Play sound':'Mute';$('pill').hidden=why==='silent'};
+  const v=$('vid'),face=()=>{$('app').classList.toggle('still',v.paused);$('pp').setAttribute('aria-label',v.paused?'Play':'Pause');$('pill').classList.toggle('loud',!v.muted);$('pill').setAttribute('aria-label',v.muted?'Turn sound on':'Turn sound off');$('pill').hidden=why==='silent'};
   $('tap').onclick=$('pp').onclick=()=>v.paused?v.play().catch(()=>{}):v.pause();
   $('pill').onclick=()=>{v.muted=!v.muted;if(!v.muted&&v.paused)v.play().catch(()=>{})};
   for(const t of ['play','pause','ended','volumechange','loadedmetadata'])v.addEventListener(t,face);
