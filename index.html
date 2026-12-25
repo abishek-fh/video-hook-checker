@@ -56,6 +56,7 @@ ol button{flex:none;font-size:14px;border-color:var(--line)}
 .steps a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.full p{margin-top:12px;max-width:62ch}
 @media(max-width:640px){.steps li{flex-wrap:wrap}.steps div{flex:1 1 100%}.steps :is(button,a){width:100%}}
 .share label{display:block;font-weight:600;margin:16px 0 6px}.share textarea{color:var(--ink);background:var(--bg);border-color:var(--soft)}.share textarea::placeholder{color:var(--soft)}.share textarea:focus-visible{outline-color:var(--ink)}
+.head{align-items:center}.score{font:600 clamp(40px,5vw,56px)/1 Outfit,sans-serif;font-variant-numeric:tabular-nums}.score small{font-size:.5em;color:var(--soft)}.rule{margin:8px 0 0}
 .float{position:fixed;z-index:5;right:clamp(16px,4vw,56px);bottom:calc(16px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:10px;max-width:440px;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--bg);box-shadow:0 6px 24px #0004}
 .float>:is(a,button){flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;font:600 16px Inter,system-ui,sans-serif;white-space:nowrap;border-radius:10px}
 .float .wa{border:1px solid var(--lime);background:var(--lime);color:var(--dark);text-decoration:none}.float .wa:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
@@ -216,10 +217,20 @@ function verdict(rows){
   return a?'Basics are nearly there':'Basics look good';
 }
 function copier(label,text){const b=el('button','',label);b.type='button';b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Copied'}catch{b.textContent="Couldn't copy"}setTimeout(()=>b.textContent=label,1600)};return b}
+// Points add up to 10. "Nearly" earns half. The opening line counts most.
+const POINTS={'Opening line':3,'Next step':2,'Length':2,'Fits a phone screen':1,'Speaking speed':1,'Sentence length':1},PASS_MARK=8;
+function decision(rows){
+  if(rows.some(x=>x.result==='unsure'))return{score:null,label:'Not scored yet',tone:'unsure'};
+  const score=Math.floor(rows.reduce((a,x)=>a+POINTS[x.name]*({pass:1,almost:.5}[x.result]||0),0));
+  const yes=score>=PASS_MARK&&!rows.some(x=>x.result==='fail');
+  return{score,label:yes?'Approved':'Not approved',tone:yes?'pass':'fail'};
+}
 function show(m,example){
   const rows=basics(m),o=$('out');o.replaceChildren();
   if(example)o.append(el('p','tag','Example for a made-up bakery video. Add yours to replace it.'));
-  o.append(el('h2','big',verdict(rows)),el('p','sum','These are quick rules of thumb. For feedback on the idea itself, ask Claude'+(example?' after the check.':' below.')));
+  const v=decision(rows),top=el('div','head');top.append(el('h2',v.tone,v.label));
+  if(v.score!=null){const n=el('p','score',v.score);n.append(el('small','','/10'));n.setAttribute('aria-label','Score: '+v.score+' out of 10');n.setAttribute('role','img');top.append(n)}
+  o.append(top,el('p','sum',verdict(rows)+'. '+(v.score==null?'':'Approval needs '+PASS_MARK+' or more and nothing marked "Fix this".')),el('p','tag rule','These are quick rules of thumb. For feedback on the idea itself, ask Claude'+(example?' after the check.':' below.')));
   const s=el('section'),h=el('h3','','Basic checks');h.append(el('span','',rows.filter(x=>x.result==='pass').length+' of '+rows.length+' good'));s.append(h);
   for(const c of rows){const row=el('div','row'),d=el('div');row.append(el('div','res '+c.result,LABEL[c.result]),d);d.append(el('b','',c.name),el('p','',c.note));
     if(c.fix&&(c.result==='almost'||c.result==='fail')){const p=el('p','fix');p.append(el('i','','Try: '),c.fix);d.append(p)}s.append(row)}
@@ -231,8 +242,8 @@ function whatsapp(m,rows){
   const s=el('section','share'),label=el('label','',"Claude's reply (optional)"),box=el('textarea'),bar=el('div','float'),a=el('a','wa','Share on WhatsApp'),copy=el('button','','Copy feedback'),hint=el('p','hint');
   box.id='reply';label.htmlFor='reply';box.placeholder="Paste Claude's reply here to send it with the basic checks.";
   a.target='_blank';a.rel='noopener';copy.type='button';hint.setAttribute('role','status');
-  const fixes=rows.filter(c=>c.result==='almost'||c.result==='fail'),names=r=>rows.filter(c=>c.result===r).map(c=>c.name).join(', ');
-  const basic=['*Video check: '+m.name+'*\n'+verdict(rows),
+  const v=decision(rows),fixes=rows.filter(c=>c.result==='almost'||c.result==='fail'),names=r=>rows.filter(c=>c.result===r).map(c=>c.name).join(', ');
+  const basic=['*Video check: '+m.name+'*\n*'+v.label+(v.score==null?'':': '+v.score+'/10')+'*\n'+verdict(rows),
     fixes.length&&'*What to fix*\n\n'+fixes.map((c,i)=>(i+1)+'. *'+c.name+'*\n'+c.note+'\n*Fix:* '+c.fix).join('\n\n'),
     names('pass')&&'*Already good*\n'+names('pass'),
     names('unsure')&&'*Not checked (no script)*\n'+names('unsure')].filter(Boolean).join('\n\n');
