@@ -227,7 +227,11 @@ function whatsapp(m,rows){
   const s=el('section','share'),label=el('label','',"Claude's reply (optional)"),box=el('textarea'),a=el('a','wa','Share on WhatsApp'),hint=el('p','hint','You choose who gets it before it sends.');
   box.id='reply';label.htmlFor='reply';box.placeholder="Paste Claude's reply here to send it with the basic checks.";
   a.target='_blank';a.rel='noopener';hint.setAttribute('role','status');
-  const basic='*Video check: '+m.name+'*\n'+verdict(rows)+'\n\n'+rows.map(c=>'*'+c.name+':* '+LABEL[c.result]+'. '+c.note+(c.fix&&(c.result==='almost'||c.result==='fail')?'\nTry: '+c.fix:'')).join('\n');
+  const fixes=rows.filter(c=>c.result==='almost'||c.result==='fail'),names=r=>rows.filter(c=>c.result===r).map(c=>c.name).join(', ');
+  const basic=['*Video check: '+m.name+'*\n'+verdict(rows),
+    fixes.length&&'*What to fix*\n\n'+fixes.map((c,i)=>(i+1)+'. *'+c.name+'*\n'+c.note+'\n*Fix:* '+c.fix).join('\n\n'),
+    names('pass')&&'*Already good*\n'+names('pass'),
+    names('unsure')&&'*Not checked (no script)*\n'+names('unsure')].filter(Boolean).join('\n\n');
   // WhatsApp uses single stars for bold and has no headings.
   const reply=()=>box.value.trim().replace(/^#{1,6}\s+(.+)$/gm,(_,t)=>'**'+t.replace(/\*\*/g,'')+'**').replace(/\*\*(.+?)\*\*/g,'*$1*');
   const link=t=>'https://wa.me/?text='+encodeURIComponent(t);
