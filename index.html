@@ -42,8 +42,8 @@ button:disabled{opacity:.55;cursor:default}:is(button,textarea,input,video):focu
 section{margin-top:30px}section h3{font-size:24px;display:flex;justify-content:space-between;gap:12px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:8px}
 section h3 span{font:500 15px Inter,sans-serif;color:var(--soft)}
 .row{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 14px;padding:14px 0;border-bottom:1px solid var(--line)}
-.res{font-weight:600}.pass{color:var(--ok)}.almost{color:var(--mid)}.fail{color:var(--bad)}.unsure{color:var(--soft)}
-.times{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.times button{font-size:15px;padding:0 14px}.row b{font-weight:600}.row p{margin-top:2px}.row .fix{margin-top:6px}.row .fix i{font-style:normal;font-weight:600}
+.res{font-weight:600}.pass{color:var(--ok)}.almost{color:var(--mid)}.fail{color:var(--bad)}.unsure{color:var(--soft)}.you{color:var(--mid)}
+.times{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.times button{font-size:15px;padding:0 14px}.times [aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:var(--dark)}.row b{font-weight:600}.row p{margin-top:2px}.row .fix{margin-top:6px}.row .fix i{font-style:normal;font-weight:600}
 .at{min-height:32px;padding:0 10px;font-size:14px;margin-inline-start:8px;border-color:var(--line)}
 span.at{color:var(--soft);padding:0}
 ol{margin:0;padding:0;list-style:none}ol li{padding:14px 0;border-bottom:1px solid var(--line);font:500 19px/1.35 Outfit,sans-serif;display:flex;gap:12px;align-items:center;justify-content:space-between}
@@ -101,7 +101,7 @@ details{margin-top:14px}summary{cursor:pointer;min-height:44px;display:list-item
 <script>
 {
 const $=i=>document.getElementById(i);
-const LABEL={pass:'Good',almost:'Nearly',fail:'Fix this',unsure:"Can't tell"};
+const LABEL={pass:'Good',almost:'Nearly',fail:'Fix this',unsure:"Can't tell",you:'You decide'};
 let url=null,file=null,report=null,ctl=null,reading=false,broken=false;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
@@ -304,6 +304,20 @@ const STRONG=[/\?/,/\b(why|how to|what if|imagine|guess what)\b/i,
   /[£$€%]|\b(?!(19|20)\d\d\b)\d+\b(?!\s*(am|pm|:))|\b(two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|fifty|hundred|thousand)\b/i];
 const strong=x=>STRONG.some(p=>p.test(x));
 const ABOUT_US=/^(we|we're|i|i'm|our|this is (our|my)|introducing|meet our|my name|at [A-Z]\w+,? we)\b/i;
+// Clear problems a rule can name. Each one costs points: 2 or more needs fixing, 1 is nearly there. Finding none does not prove
+// a hook is good, so the person checking decides.
+const FLAGS=[
+  [2,/\b(quality (without|you can|food)|nothing beats|second to none|look no further|one[- ]stop|next level|passionate about|trusted by|reasons to (choose|pick|love)|the best (in|choice|way|solution)|your (trusted )?partner|made (easy|simple)|great (service|food|taste)|good food|we care|more than just|the future of|game[- ]?chang\w+|like never before|don't settle|get it all|has never been easier)\b/i,'sounds like a slogan any business could use'],
+  [2,/^(are you )?(ready|want|wanna|looking|need|tired|struggling|thinking)\b[^?]*\?/i,'is a sales question that is easy to answer with "no"'],
+  [2,/\b(you won't believe|wait (for|till|until) (it|the end)|this one trick|watch (till|until|to) the end|don't scroll|stop scrolling)\b/i,'asks people to stay without giving a reason'],
+  [1,/\b(new|latest|exciting|amazing|powerful|smart|handy) (features?|updates?|range|products?|tools?|app|system)\b|\b\d+ (new )?features\b|\bour (updates|range|features|products|services)\b/i,'is about the product, not the owner\'s day']];
+const SELLER=/\b(seamless(ly)?|integrat(ed|es|ion|ions)|omni-?channel|solutions?|streamlin(e|es|ed|ing)|leverag(e|es|ing)|customer data|tech stack|d2c|retention|ecosystem|optimi[sz](e|es|ed|ing|ation)|cutting[- ]edge|innovative|innovation|all-in-one|end-to-end|scalable|empower(s|ing)?|unlock(s|ing)?|maximi[sz](e|es|ing)|elevat(e|es|ing)|boost(s|ing)?|revolutioni[sz]\w+|engagement|touchpoints?|roi|digital transformation)\b/ig;
+function problems(x){
+  const found=FLAGS.filter(([,p])=>p.test(x)).map(([cost,,why])=>({cost,why})),jargon=[...new Set((x.match(SELLER)||[]).map(w=>w.toLowerCase()))];
+  if(jargon.length)found.push({cost:jargon.length,why:'uses sales words owners do not say: '+jargon.join(', ')});
+  if(NEXT.test(x)&&PROPER.test(x)&&!strong(x))found.push({cost:1,why:'asks for something before giving a reason'});
+  return found.sort((a,b)=>b.cost-a.cost);
+}
 const pulls=x=>ABOUT_US.test(x)?PROBLEM.test(x):PULL.some(p=>p.test(x));
 // A next step is an instruction, so the action must start a clause or follow "you can". "Things get better" is not one.
 const ACTION="(?:book|order|reserve|claim|call|tap|click|press|visit|try|download|install|follow|message|dm|text|email|contact|sign up|join|start|shop|buy|scan|reply|comment|save|share|subscribe|grab|swipe|search|ask|send|register|request|pick up|check out|find out|learn more|head to|come (?:to|in|and|back|by|visit|see)|see (?:how|it|us|the|our|more)|watch (?:the|how|our)|get (?:your|yours|a|an|the|it|one|in touch|started|\\d+))";
@@ -326,15 +340,17 @@ function opening(open){
   return{pull:seen.find(x=>words(x)>2&&STRONG.slice(0,3).some(p=>p.test(x)))||'',any:[...seen].sort((a,b)=>words(b)-words(a))[0]||''};
 }
 // Simple measured rules. They do not judge whether the idea is good.
-function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null}){
+function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null,stops=null}){
   const lines=(script.match(/[^.!?\n]+[.!?]*/g)||[]).map(x=>x.trim()).filter(x=>/[a-z0-9]/i.test(x)),count=words;
   const rows=[],add=(name,result,note,fix='')=>rows.push({name,result,note,fix}),level=(v,good,ok)=>v<=good?'pass':v<=ok?'almost':'fail';
+  const YOU='Watch the first 2 seconds. Would a busy owner stop?';
   const secs=Math.round(D),pace=count(script)/D,ratio=W/H;
   const early=opening(open),SHOW='Open on the viewer\'s problem, a question or a surprise.';
   // Words spoken after 3 seconds are too late to be the hook, so only the screen counts then.
   if(!lines.length||talk?.onset>3){
-    if(early.pull)add('Hook','pass','"'+early.pull+'" on screen gives a reason to keep watching.');
-    else if(early.any)add('Hook','almost','"'+early.any+'" on screen has no clear problem, question or surprise.',SHOW);
+    const bad=early.any&&problems(early.pull||early.any)[0];
+    if(bad)add('Hook',bad.cost>1?'fail':'almost','"'+(early.pull||early.any)+'" on screen '+bad.why+'.',SHOW);
+    else if(early.any)add('Hook','you','"'+(early.pull||early.any)+'" on screen has no clear problems. '+YOU);
     else if(lines.length)add('Hook','almost','Nothing is said in the first 3 seconds, and no words could be read on screen.','Say or show the hook straight away.');
     else add('Hook','unsure',open?'There is no script, and no words could be read on screen at the start.':'There is no script to check.');
   }else{
@@ -343,17 +359,21 @@ function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null}){
     const both=lines[1]&&n+count(lines[1])<=10?first+' '+lines[1]:hook,reason=strong(first)||strong(both);
     const better=lines.slice(1).find(x=>count(x)>=3&&count(x)<=10&&pulls(x)&&!NEXT.test(x)&&!GREETING.test(x)&&!/^(so|and|but|then|or|also)\b/i.test(x));
     const swap=better?'You could start with this line from your script: "'+better+'"':SHOW;
-    const quoted='"'+(strong(first)?first:reason?both:pull&&!pulls(first)?hook:first)+'" ';
-    const shows=early.pull&&'but "'+early.pull+'" on screen gives a reason to keep watching.';
+    const quoted='"'+(n<=3||reason&&!strong(first)?both:pull&&!pulls(first)?hook:first)+'" ';
+    // The rest of a long opening can wait if its first part makes sense alone, as in "This is your best customer, 12 orders this year".
+    const flags=problems(first),bad=flags[0],cost=flags.reduce((a,x)=>a+x.cost,0),part=first.split(/[,;:]| - | \u2013 |\u2014/)[0],breath=n<=16&&count(part)>=3&&count(part)<=10;
+    const shows=early.pull&&!problems(early.pull).length&&'but "'+early.pull+'" on screen has no clear problems.';
     if(shows&&(greet||us))add('Hook','almost',quoted+(greet?'is a greeting, ':'is about you, ')+shows,'Say the line on screen instead.');
-    else if(shows&&(!reason||n>10))add('Hook','pass','"'+early.pull+'" on screen gives a reason to keep watching.');
+    else if(shows&&(bad||!reason||n>10))add('Hook','you','"'+early.pull+'" on screen has no clear problems. '+YOU);
     else if(greet)add('Hook','fail',quoted+'is a greeting, so nothing pulls people in.','Skip the greeting. '+swap);
     else if(us)add('Hook','fail',quoted+'is about you, not the viewer.',swap);
-    else if(!reason)add('Hook','almost',quoted+'has no clear problem, question or surprise.',swap);
-    else if(n>10)add('Hook',n<=16?'almost':'fail',quoted+'has a pull, but it is '+n+' words.','Cut '+(n-10)+(n===11?' word':' words')+' to get it down to 10.');
-    else add('Hook','pass',quoted+'gives a reason to keep watching.');
+    else if(bad)add('Hook',cost>1?'fail':'almost','"'+first+'" '+bad.why+'.',swap);
+    else if(n>10&&!breath)add('Hook',n<=16?'almost':'fail','"'+first+'" is '+n+' words, too many to land in time.','Cut '+(n-10)+(n===11?' word':' words')+' to get it down to 10.');
+    else add('Hook','you',quoted+(reason?'has no clear problems. ':'has no clear problems, but no obvious problem, question or surprise either. ')+YOU);
   }
   if(open&&!early.any&&lines.length)rows.at(-1).note+=' No headline could be read on screen at the start, so it may not work with the sound off.';
+  const hook=rows.at(-1);hook.ask=hook.result==='you';
+  if(hook.ask&&stops!=null){hook.result=stops?'pass':'almost';hook.note=hook.note.replace(' '+YOU,'')+(stops?' You said a busy owner would stop.':' You said a busy owner would not stop.');hook.fix=stops?'':SHOW}
   const late=talk&&talk.onset>1.5,still=moves===false;
   if(talk||moves!=null)add('First 3 seconds',late&&(still||talk.onset>3)?'fail':late||still?'almost':'pass',
     [talk?(late?'The first words come at about '+talk.onset.toFixed(1)+' seconds.':'The talking starts early.'):'',moves==null?'':still?'The picture hardly moves.':'The picture moves.'].filter(Boolean).join(' '),
@@ -398,20 +418,22 @@ function copier(label,text){const b=el('button','',label);b.type='button';b.oncl
 const POINTS={'Hook':3,'Ending':2,'First 3 seconds':1,'Quiet gaps':1,'Length':1,'Fits a phone screen':1,'Speaking speed':.5,'Sentence length':.5},PASS_MARK=8,MUST=['Hook','Ending'];
 function decision(rows){
   if(rows.some(x=>x.result==='unsure'))return{score:null,label:'Not scored yet',tone:'unsure'};
-  const sum=f=>rows.reduce((a,x)=>a+POINTS[x.name]*f(x),0),score=Math.floor(10*sum(x=>({pass:1,almost:.5}[x.result]||0))/sum(()=>1)+1e-9);
-  const yes=score>=PASS_MARK&&!rows.some(x=>x.result==='fail'||MUST.includes(x.name)&&x.result!=='pass');
-  return{score,label:yes?'Ready for manual review':'Not ready yet',tone:yes?'pass':'fail'};
+  // Points are only lost to problems found, so a hook still waiting for a person loses none.
+  const sum=f=>rows.reduce((a,x)=>a+POINTS[x.name]*f(x),0),score=Math.floor(10*sum(x=>({pass:1,almost:.5,you:1}[x.result]||0))/sum(()=>1)+1e-9);
+  const ok=score>=PASS_MARK&&!rows.some(x=>x.result==='fail'||MUST.includes(x.name)&&x.result==='almost'),wait=ok&&rows.some(x=>x.result==='you');
+  return{score,ok,label:wait?'You decide on the hook':ok?'Ready for manual review':'Not ready yet',tone:wait?'you':ok?'pass':'fail'};
 }
 // Fixes in the order that helps most, and how many of them it takes to be ready for review.
 function plan(rows){
   const fixes=rows.filter(c=>c.result==='almost'||c.result==='fail').sort((a,b)=>MUST.includes(b.name)-MUST.includes(a.name)||(b.result==='fail')-(a.result==='fail')||POINTS[b.name]-POINTS[a.name]);
   const after=k=>decision(rows.map(c=>fixes.slice(0,k).includes(c)?{...c,result:'pass'}:c));
-  let need=0;while(need<fixes.length&&after(need).tone!=='pass')need++;
+  let need=0;while(need<fixes.length&&!after(need).ok)need++;
   return{fixes,need,score:after(need).score};
 }
 // Says what stands between the video and manual review, so a high score with one blocker still makes sense.
 function headline(rows){
   const v=decision(rows),{fixes,need}=plan(rows);
+  if(v.tone==='you')return{...v,sum:'Everything else is ready. No clear problems were found in the hook, but only a person can say if it works.'};
   if(v.score==null||!need)return{...v,sum:v.score==null?verdict(rows)+'.':'The hook and ending pass the basic checks. A person still needs to judge the idea, the voice and the look.'};
   const list=fixes.slice(0,need).map(c=>c.name==='Fits a phone screen'?'video size':c.name.toLowerCase()),more=fixes.length-need;
   return{...v,label:need+(need===1?' fix needed':' fixes needed'),
@@ -433,7 +455,7 @@ function title(m){
   if(!/^[0-9a-f-]{16,}$|^[\d\s_.-]+$|^(img|vid|mov|mvi|pxl|dji|video|whatsapp|screen ?rec|rpreplay|trim)\b.*\d|^(img|vid|mov|mvi|pxl|dji)_/i.test(name))return name;
   return first?'"'+(first.length>70?first.slice(0,70).replace(/\s+\S*$/,'')+'...':first)+'"':'';
 }
-const CHECKS=[['Hook','A problem, question or surprise in 10 words or fewer. Said or shown on screen.'],['Ending','Your brand name and one clear action, such as "Contact us to book". Said or shown on screen.'],
+const CHECKS=[['Hook','A real moment from the viewer\'s day in 10 words or fewer. No slogans or sales words.'],['Ending','Your brand name and one clear action, such as "Contact us to book". Said or shown on screen.'],
   ['First 3 seconds','Talking and movement start straight away.'],['Quiet gaps','No long stretch with nothing said.'],['Length','30 seconds or less.'],
   ['Phone screen','Tall video, 1080 by 1920.'],['Speaking speed','Easy to follow, not rushed.'],['Sentence length','12 words or fewer.']];
 const GROUPS=[['Hook and ending','Both must be good',x=>MUST.includes(x)],['Other checks',PASS_MARK+' out of 10 or more overall',x=>!MUST.includes(x)]];
@@ -459,11 +481,13 @@ function show(m){
   const rows=basics(m),o=$('out');o.replaceChildren();
   const v=headline(rows),top=el('div','head');top.append(el('h2',v.tone,v.label));
   if(v.score!=null){const n=el('p','score',v.score);n.append(el('small','','/10'));n.setAttribute('aria-label','Score: '+v.score+' out of 10');n.setAttribute('role','img');top.append(n)}
-  o.append(top,el('p','sum',v.sum),el('p','tag rule','These rules find a weak hook, but cannot tell if a good one is interesting. Ask Claude below to score it.'));
+  o.append(top,el('p','sum',v.sum),el('p','tag rule','These rules find clear problems in a hook. They cannot tell if it is interesting, so you decide, or ask Claude below.'));
   for(const [name,,mine] of GROUPS){const s=el('section'),h=el('h3','',name),group=rows.filter(c=>mine(c.name));
   h.append(el('span','',group.filter(x=>x.result==='pass').length+' of '+group.length+' good'));s.append(h);
   for(const c of group){const row=el('div','row'),d=el('div');row.append(el('div','res '+c.result,LABEL[c.result]),d);d.append(el('b','',c.name),el('p','',c.note));
     if(c.fix&&(c.result==='almost'||c.result==='fail')){const p=el('p','fix');p.append(el('i','','Try: '),c.fix);d.append(p)}
+    if(c.ask){const t=el('div','times');for(const [text,yes] of [['Yes, they would stop',true],['No, not yet',false]]){const b=el('button','',text);b.type='button';b.setAttribute('aria-pressed',m.stops===yes);
+      b.onclick=()=>{const reply=$('reply')?.value;m.stops=m.stops===yes?null:yes;show(m);if(reply){$('reply').value=reply;$('reply').oninput()}[...$('out').querySelectorAll('[aria-pressed]')][yes?0:1]?.focus()};t.append(b)}d.append(t)}
     if(c.times){const t=el('div','times');for(const x of c.times){const b=el('button','','Play '+span(x));b.type='button';b.onclick=()=>play(x);t.append(b)}d.append(t)}
     s.append(row)}
   o.append(s)}
@@ -477,11 +501,12 @@ function whatsapp(m,rows){
   paste.onclick=()=>navigator.clipboard.readText().then(t=>{if(t.trim()){box.value=t.trim();update()}else tell("Copy Claude's reply first.")},()=>{box.focus();tell('Press and hold in the box, then paste.')});
   a.target='_blank';a.rel='noopener';copy.type='button';hint.setAttribute('role','status');
   const v=headline(rows),{fixes,need}=plan(rows),names=r=>rows.filter(c=>c.result===r).map(c=>c.name.toLowerCase()).join(', ');
-  const todo=v.score==null?'Add the script to get a score.':!fixes.length?'All '+rows.length+' basic checks are good. '+PERSON:!need?'The hook and ending pass. '+PERSON:
+  const todo=v.tone==='you'?'Everything else is ready. Watch the first 2 seconds and decide if a busy owner would stop.':v.score==null?'Add the script to get a score.':!fixes.length?'All '+rows.length+' basic checks are good. '+PERSON:!need?'The hook and ending pass. '+PERSON:
     (need===1?'Fix number 1':need===fixes.length?(need===2?'Fix both':'Fix all '+need):need===2?'Fix numbers 1 and 2':'Fix numbers 1 to '+need)+' below before manual review.';
   const basic=['*Video check: '+v.label+(v.score==null?'':', '+v.score+'/10')+'*\n'+(title(m)?title(m)+'\n':'')+'\n'+todo,
     names('pass')&&'*Already good:* '+names('pass'),
     fixes.length&&'*'+(need||v.score==null?'What to fix':'Could be better')+'*\n\n'+fixes.map((c,i)=>(i+1)+'. *'+c.name+'*\n'+c.note+'\n*Fix:* '+c.fix).join('\n\n'),
+    names('you')&&'*You decide:* '+rows.filter(c=>c.result==='you').map(c=>c.name.toLowerCase()+'. '+c.note).join('\n'),
     names('unsure')&&'*Not checked yet:* '+names('unsure')].filter(Boolean).join('\n\n');
   const foot='\n\n_This checks the basics, not the idea itself._\nCheck your own video, free: '+location.origin+location.pathname;
   // WhatsApp uses single stars for bold and has no headings.
@@ -620,9 +645,14 @@ Script${m.heard?', written automatically from the sound, with the second each li
 ${m.lines||'(none given, so use only the on-screen text and say what you cannot judge)'}
 """
 
-${m.seen?.length?'Words read automatically from the screen in the last 3 seconds. They may contain mistakes, so trust the picture:\n"""\n'+m.seen.slice(0,12).join('\n')+'\n"""\n\n':''}${m.open?.length?'Biggest words read automatically from the screen in the first 3 seconds:\n"""\n'+m.open.slice(0,4).join('\n')+'\n"""\n\n':''}Score the hook (first 3 seconds) out of 10, with 2 points for each:
-1. Stops the scroll: would a busy person pause on the first frame or line?
-2. Specific: a real problem, question or surprise, not something any business could say?
+${m.seen?.length?'Words read automatically from the screen in the last 3 seconds. They may contain mistakes, so trust the picture:\n"""\n'+m.seen.slice(0,12).join('\n')+'\n"""\n\n':''}${m.open?.length?'Biggest words read automatically from the screen in the first 3 seconds:\n"""\n'+m.open.slice(0,4).join('\n')+'\n"""\n\n':''}Judge the hook as the owner of a small UK takeaway or restaurant${m.aud?', or as the viewer named above if that is someone else':''}. It is 11pm, they are tired, they have seen many adverts and they do not trust sales talk. They care about wages, food and energy bills, app fees, quiet nights, mistakes in a rush, staff not turning up and having no days off. They do not say words like seamless, solution or customer data. No-shows matter to places with tables, hardly to takeaways. Before scoring, answer in one line each:
+- Is this a problem or moment they really have, for this type of shop?
+- Is every number or claim believable? Fees differ a lot between shops, so one figure for everyone looks wrong.
+- Does the video deliver what the opening promises?
+
+Then score the hook (first 3 seconds) out of 10, with 2 points for each:
+1. Stops the scroll: would they pause in the first 2 seconds, on the first frame or line?
+2. Specific: a real problem, question or surprise, not something any business could say? A question alone earns nothing.
 3. Right viewer: can they tell it is about them?
 4. Open question: do they need to keep watching to get the answer?
 5. Works with the sound off?
