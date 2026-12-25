@@ -97,8 +97,60 @@ const sync=()=>{$('go').disabled=!ctl&&!file;$('go').textContent=ctl?'Stop':repo
 const MAX_MIN=5;
 let worker=null,job=0,hearing=null,auto='',timed='';
 const note=m=>{$('heard').textContent=m||'';$('heard').hidden=!m};
+// Safari can't decode sound inside iPhone MOV files, so copy the AAC track out of the file first.
+// Reading only that track also keeps long phone videos out of memory. Returns null when there is none.
+async function aacTrack(f){
+  const view=async(a,n)=>new DataView(await f.slice(a,a+n).arrayBuffer());
+  const boxes=(v,at,end)=>{const out=[];while(at+8<=end){const n=v.getUint32(at);if(n<8)break;out.push({type:String.fromCharCode(...new Uint8Array(v.buffer,at+4,4)),at:at+8,end:Math.min(end,at+n)});at+=n}return out};
+  let v=null;
+  for(let at=0;at+8<=f.size;){
+    const d=await view(at,16);let n=d.getUint32(0);const type=d.getUint32(4);
+    if(n===1)n=Number(d.getBigUint64(8));else if(n===0)n=f.size-at;
+    if(n<8)return null;
+    if(type===0x6d6f6f76){v=await view(at,n);break}
+    at+=n;
+  }
+  if(!v)return null;
+  const inside=(b,...path)=>path.reduce((x,t)=>x&&boxes(v,x.at,x.end).find(k=>k.type===t),b);
+  for(const trak of boxes(v,8,v.byteLength).filter(b=>b.type==='trak')){
+    const table=inside(trak,'mdia','minf','stbl');if(!table)continue;
+    const part=t=>inside(table,t),entry=part('stsd')&&boxes(v,part('stsd').at+8,part('stsd').end)[0];
+    if(entry?.type!=='mp4a')continue;
+    const extra=[0,16,36][v.getUint16(entry.at+8)]||0,parts=boxes(v,entry.at+28+extra,entry.end);
+    const wave=parts.find(b=>b.type==='wave'),es=parts.find(b=>b.type==='esds')||(wave&&inside(wave,'esds'));
+    if(!es)continue;
+    let at=es.at+4,conf=0;
+    const tag=()=>{const t=v.getUint8(at++);while(v.getUint8(at++)&128);return t};
+    while(at<es.end&&!conf){const t=tag();if(t===3)at+=3;else if(t===4){if(v.getUint8(at)!==0x40)break;at+=13}else if(t===5)conf=at;else break}
+    if(!conf)continue;
+    const a=v.getUint8(conf),b=v.getUint8(conf+1),kind=a>>3,rate=(a&7)<<1|b>>7,channels=b>>3&15;
+    const hz=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000][rate];
+    if(![2,5,29].includes(kind)||!hz||!channels||channels>7)continue;
+    const stsz=part('stsz'),stsc=part('stsc'),near=part('stco'),far=part('co64'),offs=near||far;if(!stsz||!stsc||!offs)continue;
+    const same=v.getUint32(stsz.at+4),total=Math.min(v.getUint32(stsz.at+8),Math.ceil((MAX_MIN*60+2)*hz/1024));if(!total)continue;
+    const size=i=>same||v.getUint32(stsz.at+12+i*4),runs=v.getUint32(stsc.at+4),chunks=v.getUint32(offs.at+4),pieces=[];
+    let frame=0,bytes=0;
+    for(let c=0,run=0;c<chunks&&frame<total;c++){
+      while(run+1<runs&&v.getUint32(stsc.at+8+(run+1)*12)<=c+1)run++;
+      const from=near?v.getUint32(offs.at+8+c*4):Number(v.getBigUint64(offs.at+8+c*8));let len=0;
+      for(let k=v.getUint32(stsc.at+12+run*12);k&&frame<total;k--)len+=size(frame++);
+      pieces.push(f.slice(from,from+len));bytes+=len;
+    }
+    const raw=new Uint8Array(await new Blob(pieces).arrayBuffer());if(raw.length!==bytes)return null;
+    const out=new Uint8Array(bytes+frame*7);
+    for(let i=0,from=0,to=0;i<frame;i++){
+      const n=size(i),len=n+7;
+      out.set([0xff,0xf1,0x40|rate<<2|channels>>2,(channels&3)<<6|len>>11,len>>3&255,(len&7)<<5|31,0xfc],to);
+      out.set(raw.subarray(from,from+n),to+7);from+=n;to+=len;
+    }
+    return out.buffer;
+  }
+  return null;
+}
 async function sound(f){
-  const Ctx=window.OfflineAudioContext||window.webkitOfflineAudioContext,b=await new Ctx(1,1,16000).decodeAudioData(await f.arrayBuffer());
+  const Ctx=window.OfflineAudioContext||window.webkitOfflineAudioContext,decode=d=>new Ctx(1,1,16000).decodeAudioData(d);
+  const track=await aacTrack(f).catch(()=>null);
+  const b=(track&&await decode(track).catch(()=>null))||await decode(await f.arrayBuffer());
   const n=Math.min(b.length,MAX_MIN*60*16000),pcm=new Float32Array(n);
   for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)pcm[i]+=d[i]/b.numberOfChannels}
   let peak=0;for(const x of pcm)peak=Math.max(peak,Math.abs(x));
@@ -125,7 +177,8 @@ async function listen(f){
   try{
     const s=await sound(f).catch(()=>null);
     if(job!==id)return;
-    if(!s||s.quiet){note('No sound found in this video. Paste the script if it has one.');return}
+    if(!s){note("No sound could be read from this video. If it has speech, paste the script or try an MP4.");return}
+    if(s.quiet){note('No sound found in this video. Paste the script if it has one.');return}
     const lines=(await transcribe(s.pcm,id)).map(l=>({at:l.at||0,text:l.text.replace(/\[[^\]]*\]|\([^)]*\)|♪/g,'').trim()})).filter(l=>/[a-z0-9]/i.test(l.text));
     if(job!==id)return;
     if(!lines.length||/^(you|bye|thank you|thanks for watching)[.!]?$/i.test(lines.map(l=>l.text).join(' '))){note('No speech heard in this video.');return}
