@@ -51,6 +51,10 @@ ol button{flex:none;font-size:14px;border-color:var(--line)}
 .busy{padding:12vh 0;max-width:460px}.busy h2{font-size:34px;margin-bottom:10px}.bar{height:10px;border-radius:9px;background:var(--line);overflow:hidden;margin:20px 0}.bar i{display:block;height:100%;width:0;background:var(--lime);transition:width .3s}
 @media(max-width:640px){main{grid-template-columns:minmax(0,1fr);min-height:0}.drop{aspect-ratio:auto;min-height:220px;max-width:none}.row{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+.need{display:grid;grid-template-columns:150px minmax(0,1fr);gap:2px 14px;padding:12px 0;border-bottom:1px solid var(--line)}.need b{font-weight:600}.need p{color:var(--soft)}
+.hello h2{font-size:clamp(32px,4.4vw,48px)}.wait{max-width:460px}.wait i{width:35%;animation:wait 1.4s ease-in-out infinite alternate}@keyframes wait{to{transform:translateX(186%)}}
+.skip{margin-top:10px;font-size:15px}
+@media(max-width:640px){.need{grid-template-columns:minmax(0,1fr)}}@media(prefers-reduced-motion:reduce){.wait i{animation:none}}
 .steps li{align-items:center;font:500 17px/1.4 Inter,sans-serif}.steps div{flex:1}.steps small{display:block;font-weight:400;font-size:15px;color:var(--soft)}
 .steps :is(button,a){flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:124px;padding:0 16px;font:600 15px Inter,sans-serif;border-radius:10px;border:0;background:var(--lime);color:var(--dark);text-decoration:none}
 .steps a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.full p{margin-top:12px;max-width:62ch}
@@ -83,6 +87,7 @@ details{margin-top:14px}summary{cursor:pointer;min-height:44px;display:list-item
   <label class="f" for="script">Script <small>(written for you from the video)</small></label>
   <textarea id="script" maxlength="12000" placeholder="Add a video and its spoken words appear here. English only."></textarea>
   <p class="heard" id="heard" role="status" hidden></p>
+  <button class="skip" id="skip" type="button" hidden>Type it myself</button>
   <label class="f" for="names">Brand names <small>(so they are spelled right)</small></label>
   <input type="text" id="names" maxlength="300" autocomplete="off" spellcheck="false" placeholder="Separate names with commas">
   <label class="f" for="aud">Who is it for? <small>(optional)</small></label>
@@ -97,15 +102,22 @@ details{margin-top:14px}summary{cursor:pointer;min-height:44px;display:list-item
 {
 const $=i=>document.getElementById(i);
 const LABEL={pass:'Good',almost:'Nearly',fail:'Fix this',unsure:"Can't tell"};
-const EXAMPLE={D:34,W:1080,H:1920,script:'Hello everyone and welcome to our bakery.\nWe sell out by nine every single Sunday.\nSo now you can pick your bread on Saturday and collect it on Sunday morning without having to stand in the queue.\nOrder before 6pm on Saturday.',talk:{onset:.4,gaps:[{from:19,to:24,words:0}]},moves:true};
-let url=null,file=null,report=null,ctl=null;
+let url=null,file=null,report=null,ctl=null,reading=false,broken=false;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const say=m=>{$('err').textContent=m||'';$('err').hidden=!m};
-const sync=()=>{$('go').disabled=!ctl&&!file;$('go').textContent=ctl?'Stop':report?'Check again':'Check my video'};
+// The check needs the script, so its button waits until the video has been read.
+const sync=()=>{
+  const typed=!!$('script').value.trim(),b=$('go');
+  b.disabled=!ctl&&(!file||reading||broken);
+  b.textContent=ctl?'Stop':reading?'Reading the script...':file&&!typed&&!broken?'Check without a script':report?'Check again':'Check my video';
+  $('skip').hidden=!reading;
+  $('script').placeholder=!file||broken?'Add a video and its spoken words appear here. English only.':reading?'Writing the script...':'Type the words people say or read on screen.';
+  if(!ctl&&!report)welcome(!file?'start':broken?'broken':reading?'reading':typed?'ready':'none');
+};
 
 const MAX_MIN=5;
-let worker=null,job=0,hearing=null,auto='',timed='',talk=null,raw=null;
+let worker=null,job=0,auto='',timed='',talk=null,raw=null;
 const note=m=>{$('heard').textContent=m||'';$('heard').hidden=!m};
 // Safari can't decode sound inside iPhone MOV files, so copy the AAC track out of the file first.
 // Reading only that track also keeps long phone videos out of memory. Returns null when there is none.
@@ -255,22 +267,26 @@ $('names').addEventListener('change',()=>{
   if(raw&&$('script').value===auto)write();
 });
 async function listen(f){
-  const id=++job,box=$('script');
-  if(box.value===auto)box.value='';
+  const id=++job,box=$('script');reading=true;sync();
   auto=timed='';talk=raw=null;note('Opening the sound...');
   try{
     const s=await sound(f).catch(()=>null);
     if(job!==id)return;
-    if(!s){note("No sound could be read from this video. If it has speech, paste the script or try an MP4.");return}
-    if(s.quiet){note('No sound found in this video. Paste the script if it has one.');return}
+    if(!s){note("No sound could be read from this video. Type the words shown on screen, or try an MP4 if people speak in it.");return}
+    if(s.quiet){note('This video is silent. Type the words shown on screen to get a score.');return}
     const lines=(await transcribe(s.pcm,id)).map(l=>({at:l.at||0,text:l.text.replace(/\[[^\]]*\]|\([^)]*\)|♪/g,'').trim()})).filter(l=>/[a-z0-9]/i.test(l.text));
     if(job!==id)return;
-    if(!lines.length||/^(you|bye|thank you|thanks for watching)[.!]?$/i.test(lines.map(l=>l.text).join(' '))){note('No speech heard in this video.');return}
+    // Music alone is often heard as a stray word or two, so that does not count as a script.
+    if(words(lines.map(l=>l.text).join(' '))<3||/^(you|bye|thank you|thanks for watching)[.!]?$/i.test(lines.map(l=>l.text).join(' '))){note('No speech heard in this video. Type the words shown on screen to get a score.');return}
     talk=timing(lines,s.end,s.start);
     if(box.value.trim()){note('Kept the script you typed.');return}
     raw={lines,cut:s.cut};write();
   }catch{if(job===id)note("Couldn't listen on this device. Paste the script instead.")}
+  finally{if(job===id){reading=false;sync()}}
 }
+function stopReading(){job++;reading=false;if(worker){worker.terminate();worker=null}}
+$('skip').onclick=()=>{stopReading();note('Stopped reading. Type or paste the script.');sync();$('script').focus()};
+$('script').addEventListener('input',()=>sync());
 
 const GREETING=/^(hi|hello|welcome|good (morning|afternoon|evening)|hey (everyone|everybody|guys|all|there)|in this video|today (we|i))\b/i;
 // An opening has a pull when it asks, speaks to the viewer, or names a problem, a surprise or a number.
@@ -327,7 +343,7 @@ function basics({D,W,H,script,talk,moves}){
 function verdict(rows){
   const f=rows.filter(x=>x.result==='fail').length,a=rows.filter(x=>x.result==='almost').length;
   if(f)return f+a===1?'1 thing to fix':f+a+' things to fix';
-  if(rows.some(x=>x.result==='unsure'))return 'Add the script to finish';
+  if(rows.some(x=>x.result==='unsure'))return 'Only the picture was checked. Type the script to get a score';
   return a?a+(a===1?' thing':' things')+' could be better':'Basics look good';
 }
 function copier(label,text){const b=el('button','',label);b.type='button';b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Copied'}catch{b.textContent="Couldn't copy"}setTimeout(()=>b.textContent=label,1600)};return b}
@@ -370,20 +386,37 @@ function title(m){
   if(!/^[0-9a-f-]{16,}$|^[\d\s_.-]+$|^(img|vid|mov|mvi|pxl|dji|video|whatsapp|screen ?rec|rpreplay|trim)\b.*\d|^(img|vid|mov|mvi|pxl|dji)_/i.test(name))return name;
   return first?'"'+(first.length>70?first.slice(0,70).replace(/\s+\S*$/,'')+'...':first)+'"':'';
 }
-function show(m,example){
+const CHECKS=[['Opening line','A problem, question or surprise in 10 words or fewer.'],['Next step','One clear action at the end, such as "Order before 6pm".'],
+  ['First 3 seconds','Talking and movement start straight away.'],['Quiet gaps','No long stretch with nothing said.'],['Length','30 seconds or less.'],
+  ['Phone screen','Tall video, 1080 by 1920.'],['Speaking speed','Easy to follow, not rushed.'],['Sentence length','12 words or fewer.']];
+const WELCOME={
+  start:['Will your video get approved?','Add it to get a score out of 10 and the fixes that matter most.'],
+  reading:['Reading your script','You can check the video as soon as this is done. The first time takes longer, because it downloads 44 MB.'],
+  ready:['Your script is ready','Read it through and fix any wrong words. Then check your video.'],
+  none:['No script yet','Type the words people say or read on screen to get a score. Without them, only the picture is checked.'],
+  broken:["This video won't open",'Export it as MP4 (H.264), then choose it again.']};
+// What the page shows until there is a result: where things stand, and what a good video needs.
+function welcome(state){
+  const o=$('out');if(o.firstChild?.dataset?.state===state)return;
+  const [title,text]=WELCOME[state],top=el('div','hello'),s=el('section'),h=el('h3','','What gets checked');
+  top.dataset.state=state;top.append(el('h2','',title),el('p','sum',text));
+  if(state==='reading'){const b=el('div','bar wait');b.setAttribute('aria-hidden','true');b.append(el('i'));top.append(b)}
+  h.append(el('span','','Approved at '+PASS_MARK+' out of 10'));s.append(h);
+  for(const [name,good] of CHECKS){const row=el('div','need');row.append(el('b','',name),el('p','',good));s.append(row)}
+  o.replaceChildren(top,s);
+}
+function show(m){
   const rows=basics(m),o=$('out');o.replaceChildren();
-  if(example)o.append(el('p','tag','Example for a made-up bakery video. Add yours to replace it.'));
   const v=headline(rows),top=el('div','head');top.append(el('h2',v.tone,v.label));
   if(v.score!=null){const n=el('p','score',v.score);n.append(el('small','','/10'));n.setAttribute('aria-label','Score: '+v.score+' out of 10');n.setAttribute('role','img');top.append(n)}
-  o.append(top,el('p','sum',v.sum),el('p','tag rule','These are quick rules of thumb. For feedback on the idea itself, ask Claude'+(example?' after the check.':' below.')));
+  o.append(top,el('p','sum',v.sum),el('p','tag rule','These are quick rules of thumb. For feedback on the idea itself, ask Claude below.'));
   const s=el('section'),h=el('h3','','Basic checks');h.append(el('span','',rows.filter(x=>x.result==='pass').length+' of '+rows.length+' good'));s.append(h);
   for(const c of rows){const row=el('div','row'),d=el('div');row.append(el('div','res '+c.result,LABEL[c.result]),d);d.append(el('b','',c.name),el('p','',c.note));
     if(c.fix&&(c.result==='almost'||c.result==='fail')){const p=el('p','fix');p.append(el('i','','Try: '),c.fix);d.append(p)}
-    if(c.times&&!example){const t=el('div','times');for(const x of c.times){const b=el('button','','Play '+span(x));b.type='button';b.onclick=()=>play(x);t.append(b)}d.append(t)}
+    if(c.times){const t=el('div','times');for(const x of c.times){const b=el('button','','Play '+span(x));b.type='button';b.onclick=()=>play(x);t.append(b)}d.append(t)}
     s.append(row)}
-  o.append(s);if(!example)o.append(handoff(m),whatsapp(m,rows));
+  o.append(s,handoff(m),whatsapp(m,rows));
 }
-const showExample=()=>show(EXAMPLE,true);
 const LINK_MAX=7000;
 function whatsapp(m,rows){
   const s=el('section','share'),label=el('label','',"Claude's reply (optional)"),box=el('textarea'),bar=el('div','float'),a=el('a','wa','Share on WhatsApp'),copy=el('button','','Copy feedback'),hint=el('p','hint');
@@ -450,8 +483,8 @@ function busy(title,text,pct){
 function pick(f){
   if(!f)return;if(ctl)ctl.abort();
   if(!f.type.startsWith('video/')&&!/\.(mp4|mov|webm|m4v)$/i.test(f.name)){say('That is not a video. Choose an MP4, MOV or WebM file.');return}
-  say('');if(url)URL.revokeObjectURL(url);file=f;url=URL.createObjectURL(f);report=null;
-  $('vid').src=url;$('fname').textContent=f.name;$('player').hidden=false;$('drop').hidden=true;showExample();sync();hearing=listen(f);
+  say('');if(file||$('script').value===auto)$('script').value='';if(url)URL.revokeObjectURL(url);file=f;broken=false;url=URL.createObjectURL(f);report=null;
+  $('vid').src=url;$('fname').textContent=f.name;$('player').hidden=false;$('drop').hidden=true;listen(f);
 }
 const until=(v,ev,ms,go)=>new Promise((ok,no)=>{const end=(fn,x)=>{clearTimeout(t);v.removeEventListener(ev,a);v.removeEventListener('error',b);fn(x)},a=()=>end(ok),b=()=>end(no,{code:'video'}),t=setTimeout(b,ms);v.addEventListener(ev,a);v.addEventListener('error',b);go()});
 const PER=12,OPEN=5;
@@ -510,22 +543,21 @@ async function run(){
   say('');const me=ctl=new AbortController(),old=report,name=file.name;$('vid').pause();sync();
   $('out').scrollIntoView({block:'nearest'});
   try{
-    busy('Listening to your video','The first time takes longer.',1);
-    await Promise.race([hearing,new Promise((_,no)=>me.signal.addEventListener('abort',()=>no({code:'cancelled'}),{once:true}))]);
+    busy('Looking at your video','Opening it...',1);
     const script=$('script').value.trim(),heard=!!auto&&script===auto.trim(),said=talk,m=await picture(me.signal,said?.gaps);
     if(ctl!==me)return;
     report={...m,talk:said&&{...said,gaps:m.gaps},name,script,heard,lines:heard?timed:script,aud:$('aud').value.trim()};show(report);
   }catch(e){
     if(ctl!==me)return;
-    if(old)show(old);else showExample();
+    if(old)show(old);
     if(e?.code!=='cancelled')say(e?.code==='video'?BAD_VIDEO:"The check didn't finish. Press the button to try again.");
   }finally{if(ctl===me){ctl=null;sync()}}
 }
 $('file').onchange=e=>{pick(e.target.files[0]);e.target.value=''};
 $('swap').onclick=()=>$('file').click();$('go').onclick=run;
-$('vid').onerror=()=>{if(file)say(BAD_VIDEO)};
+$('vid').onerror=()=>{if(!file)return;broken=true;if(reading)stopReading();note('');say(BAD_VIDEO);sync()};
 for(const t of ['dragover','drop','dragleave'])addEventListener(t,e=>{e.preventDefault();$('drop').classList.toggle('over',t==='dragover');if(t==='drop')pick(e.dataTransfer.files[0])});
-showExample();sync();
+sync();
 }
 </script>
 </body>
