@@ -264,14 +264,14 @@ function write(){
   const {fixed,lines}=correct(raw.lines,names());
   auto=lines.map(l=>l.text).join('\n');$('script').value=auto;timed=lines.map(l=>'['+l.at.toFixed(1)+'s] '+l.text).join('\n');
   const seen=[...new Set(fixed.map(([a,b])=>'"'+a+'" to "'+b+'"'))];
-  note('Heard from the video'+(raw.cut?' (first '+MAX_MIN+' minutes)':'')+'. '+(seen.length?'Corrected '+seen.join(', ')+'. ':'')+'Fix any other wrong words.');
+  note('Heard from the video'+(raw.cut?' (first '+MAX_MIN+' minutes)':'')+'. '+(seen.length?'Corrected '+seen.join(', ')+'. ':'')+'If any words are wrong, fix them and check again.');
 }
 $('names').addEventListener('change',()=>{
   try{localStorage.setItem('names',$('names').value)}catch{}
   if(raw&&$('script').value===auto)write();
 });
 async function listen(f){
-  const id=++job,box=$('script');reading=true;sync();
+  const id=++job,box=$('script');let ready=false;reading=true;sync();
   auto=timed='';talk=raw=null;note('Opening the sound...');
   try{
     const s=await sound(f).catch(()=>null);
@@ -284,9 +284,9 @@ async function listen(f){
     if(words(lines.map(l=>l.text).join(' '))<3||/^(you|bye|thank you|thanks for watching)[.!]?$/i.test(lines.map(l=>l.text).join(' '))){note('No speech heard in this video. Type the words shown on screen to get a score.');return}
     talk=timing(lines,s.end,s.start);
     if(box.value.trim()){note('Kept the script you typed.');return}
-    raw={lines,cut:s.cut};write();
+    raw={lines,cut:s.cut};write();ready=true;
   }catch{if(job===id)note("Couldn't listen on this device. Paste the script instead.")}
-  finally{if(job===id){reading=false;sync()}}
+  finally{if(job===id){reading=false;sync();if(ready&&!broken&&!ctl)run()}}
 }
 function stopReading(){job++;reading=false;if(worker){worker.terminate();worker=null}}
 $('skip').onclick=()=>{stopReading();note('Stopped reading. Type or paste the script.');sync();$('script').focus()};
@@ -320,25 +320,40 @@ const onScreen=(seen,brands)=>({
   weak:(seen||[]).find(x=>words(x)>1&&words(x)<=8&&NEXT.test(x)&&!PROPER.test(x))||'',
   brand:brands.find(b=>(seen||[]).some(x=>named(spell(x,[b],[]),b)))
 });
+// The words shown in the first 3 seconds. A clock or a price on a mock phone is not a reason to stay, so numbers alone do not count.
+function opening(open){
+  const seen=(open||[]).filter(x=>words(x)>1&&words(x)<=12&&!GREETING.test(x));
+  return{pull:seen.find(x=>words(x)>2&&STRONG.slice(0,3).some(p=>p.test(x)))||'',any:[...seen].sort((a,b)=>words(b)-words(a))[0]||''};
+}
 // Simple measured rules. They do not judge whether the idea is good.
-function basics({D,W,H,script,talk,moves,brands=[],seen=null}){
+function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null}){
   const lines=(script.match(/[^.!?\n]+[.!?]*/g)||[]).map(x=>x.trim()).filter(x=>/[a-z0-9]/i.test(x)),count=words;
   const rows=[],add=(name,result,note,fix='')=>rows.push({name,result,note,fix}),level=(v,good,ok)=>v<=good?'pass':v<=ok?'almost':'fail';
   const secs=Math.round(D),pace=count(script)/D,ratio=W/H;
-  if(!lines.length)add('Hook','unsure','There is no script to check.');
-  else{
+  const early=opening(open),SHOW='Open on the viewer\'s problem, a question or a surprise.';
+  // Words spoken after 3 seconds are too late to be the hook, so only the screen counts then.
+  if(!lines.length||talk?.onset>3){
+    if(early.pull)add('Hook','pass','"'+early.pull+'" on screen gives a reason to keep watching.');
+    else if(early.any)add('Hook','almost','"'+early.any+'" on screen has no clear problem, question or surprise.',SHOW);
+    else if(lines.length)add('Hook','almost','Nothing is said in the first 3 seconds, and no words could be read on screen.','Say or show the hook straight away.');
+    else add('Hook','unsure',open?'There is no script, and no words could be read on screen at the start.':'There is no script to check.');
+  }else{
     const first=lines[0],n=count(first),greet=GREETING.test(first),hook=n<=3&&lines[1]&&!greet?first+' '+lines[1]:first,pull=pulls(hook)||pulls(first),us=ABOUT_US.test(first)&&!pull;
     // Two short lines often make one hook, as in "Same kitchen. One of them is losing money."
     const both=lines[1]&&n+count(lines[1])<=10?first+' '+lines[1]:hook,reason=strong(first)||strong(both);
     const better=lines.slice(1).find(x=>count(x)>=3&&count(x)<=10&&pulls(x)&&!NEXT.test(x)&&!GREETING.test(x)&&!/^(so|and|but|then|or|also)\b/i.test(x));
-    const swap=better?'You could start with this line from your script: "'+better+'"':'Open on the viewer\'s problem, a question or a surprise.';
+    const swap=better?'You could start with this line from your script: "'+better+'"':SHOW;
     const quoted='"'+(strong(first)?first:reason?both:pull&&!pulls(first)?hook:first)+'" ';
-    if(greet)add('Hook','fail',quoted+'is a greeting, so nothing pulls people in.','Skip the greeting. '+swap);
+    const shows=early.pull&&'but "'+early.pull+'" on screen gives a reason to keep watching.';
+    if(shows&&(greet||us))add('Hook','almost',quoted+(greet?'is a greeting, ':'is about you, ')+shows,'Say the line on screen instead.');
+    else if(shows&&(!reason||n>10))add('Hook','pass','"'+early.pull+'" on screen gives a reason to keep watching.');
+    else if(greet)add('Hook','fail',quoted+'is a greeting, so nothing pulls people in.','Skip the greeting. '+swap);
     else if(us)add('Hook','fail',quoted+'is about you, not the viewer.',swap);
     else if(!reason)add('Hook','almost',quoted+'has no clear problem, question or surprise.',swap);
     else if(n>10)add('Hook',n<=16?'almost':'fail',quoted+'has a pull, but it is '+n+' words.','Cut '+(n-10)+(n===11?' word':' words')+' to get it down to 10.');
     else add('Hook','pass',quoted+'gives a reason to keep watching.');
   }
+  if(open&&!early.any&&lines.length)rows.at(-1).note+=' No headline could be read on screen at the start, so it may not work with the sound off.';
   const late=talk&&talk.onset>1.5,still=moves===false;
   if(talk||moves!=null)add('First 3 seconds',late&&(still||talk.onset>3)?'fail':late||still?'almost':'pass',
     [talk?(late?'The first words come at about '+talk.onset.toFixed(1)+' seconds.':'The talking starts early.'):'',moves==null?'':still?'The picture hardly moves.':'The picture moves.'].filter(Boolean).join(' '),
@@ -418,13 +433,13 @@ function title(m){
   if(!/^[0-9a-f-]{16,}$|^[\d\s_.-]+$|^(img|vid|mov|mvi|pxl|dji|video|whatsapp|screen ?rec|rpreplay|trim)\b.*\d|^(img|vid|mov|mvi|pxl|dji)_/i.test(name))return name;
   return first?'"'+(first.length>70?first.slice(0,70).replace(/\s+\S*$/,'')+'...':first)+'"':'';
 }
-const CHECKS=[['Hook','A problem, question or surprise in 10 words or fewer.'],['Ending','Your brand name and one clear action, such as "Contact us to book". Said or shown on screen.'],
+const CHECKS=[['Hook','A problem, question or surprise in 10 words or fewer. Said or shown on screen.'],['Ending','Your brand name and one clear action, such as "Contact us to book". Said or shown on screen.'],
   ['First 3 seconds','Talking and movement start straight away.'],['Quiet gaps','No long stretch with nothing said.'],['Length','30 seconds or less.'],
   ['Phone screen','Tall video, 1080 by 1920.'],['Speaking speed','Easy to follow, not rushed.'],['Sentence length','12 words or fewer.']];
 const GROUPS=[['Hook and ending','Both must be good',x=>MUST.includes(x)],['Other checks',PASS_MARK+' out of 10 or more overall',x=>!MUST.includes(x)]];
 const WELCOME={
   start:['Is your video ready for review?','Add it to get a score out of 10 and the fixes that matter most.'],
-  reading:['Reading your script','You can check the video as soon as this is done. The first time takes longer, because it downloads 44 MB.'],
+  reading:['Reading your script','The check starts by itself as soon as this is done. The first time takes longer, because it downloads 44 MB.'],
   ready:['Your script is ready','Read it through and fix any wrong words. Then check your video.'],
   none:['No script yet','Type the words people say or read on screen to get a score. Without them, only the picture is checked.'],
   broken:["This video won't open",'Export it as MP4 (H.264), then choose it again.']};
@@ -549,24 +564,33 @@ async function picture(signal,gaps=[]){
     }
     const quiet=[];
     for(const g of gaps){const shots=[];for(let i=1;i<=4;i++){await seek(Math.min(g.from+(g.to-g.from)*i/5,D-.05));shots.push(grey(v))}quiet.push({...g,still:!moving(shots)})}
-    const ends=[];
-    for(const back of [.3,1.5,3]){const t=Math.max(0,D-back);await seek(t);const k=1920/Math.max(W,H),c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);ends.push(c)}
-    return{ends,image:out[0],png,D,W,H,n:times.length,moves:moving(start),gaps:quiet};
+    const ends=[],starts=[];
+    for(const [t,into] of [[.4,starts],[1.5,starts],[2.7,starts],[D-.3,ends],[D-1.5,ends],[D-3,ends]]){await seek(Math.max(0,Math.min(t,D-.05)));const k=1920/Math.max(W,H),c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);into.push(c)}
+    return{ends,starts,image:out[0],png,D,W,H,n:times.length,moves:moving(start),gaps:quiet};
   }finally{v.removeAttribute('src');v.load()}
 }
-// Reads the words shown in the last 3 seconds, on this device. White text is picked out from the footage first, then
-// the plain frame is read, then a larger one with the colours swapped. It stops once it has a brand and a next step. Returns null when nothing could be read at all.
+// Reads the words shown in the last 3 seconds and then the first 3, on this device. White text is picked out from the footage first, then
+// the plain frame is read, then a larger one with the colours swapped. The ending stops once it has a brand and a next step, the opening once it has a few words. Each is null when nothing could be read at all.
 const READ_MAX=45000,BASE=()=>new URL('screen/',document.baseURI).href;
 let readFor='',readText=new Map();
 const tidy=t=>t.split('\n').map(x=>x.replace(/^[^\p{L}\p{N}£$"“]+|[^\p{L}\p{N}.!?"”%]+$/gu,'').trim()).filter(x=>/[a-z]{3}/i.test(x)&&x.replace(/[^\p{L}\p{N} ]/gu,'').length>=x.length*.7);
-async function readScreen(ends,brands,signal){
+// Footage can look like letters, so the opening only keeps lines the reader is sure of. A mock phone or menu is full of
+// small words, so it only keeps the biggest text in the frame, joined up as one headline.
+const SURE=75;
+function headlineIn(d){
+  const all=(d.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines)).filter(l=>l.confidence>=SURE).map(l=>({text:tidy(l.text).join(' '),y:l.bbox.y0,tall:l.bbox.y1-l.bbox.y0})).filter(l=>l.text);
+  const top=Math.max(...all.map(l=>l.tall)),text=all.filter(l=>l.tall>=top*.7).sort((a,b)=>a.y-b.y).map(l=>l.text).join(' ');
+  return words(text)>1?[text]:[];
+}
+async function readScreen(ends,starts,brands,signal){
   if(readFor!==url){readFor=url;readText=new Map()}
   if(signal.aborted)throw{code:'cancelled'};
   let reader,over=false,timer;const mine=readText;
-  const lines=()=>[...new Set([...mine.values()].flat())],enough=()=>{const x=onScreen(lines(),brands);return x.end&&x.brand};
+  const got=part=>[...mine].filter(([k])=>k.startsWith(part)),lines=part=>[...new Set(got(part).flatMap(([,x])=>x))];
+  const enough={end:()=>{const x=onScreen(lines('end'),brands);return x.end&&x.brand},open:()=>false};
   const work=async()=>{
-    for(const way of ['white','plain','swap'])for(let i=0;i<ends.length;i++){
-      const key=i+way;if(over||enough())return;if(mine.has(key))continue;
+    for(const [part,frames,ways] of [['end',ends,['white','plain','swap']],['open',starts,['white','plain']]])for(const way of ways)for(let i=0;i<frames.length;i++){
+      const key=part+i+way;if(over)return;if(enough[part]()||mine.has(key))continue;
       if(!reader){
         const h=BASE(),{default:T}=await import(h+'tesseract.esm.min.js');if(over)return;
         const w=await T.createWorker('eng',1,{workerPath:h+'worker.min.js',corePath:h+'tesseract-core-simd-lstm.wasm.js',langPath:h.slice(0,-1),workerBlobURL:false,gzip:true,cacheMethod:'none',errorHandler:()=>{}});
@@ -574,18 +598,18 @@ async function readScreen(ends,brands,signal){
         reader=w;
       }
       await reader.setParameters({tessedit_pageseg_mode:way==='white'?'11':'3'});
-      const f=ends[i],k=way==='swap'?1:2/3,c=document.createElement('canvas'),x=c.getContext('2d');c.width=Math.round(f.width*k);c.height=Math.round(f.height*k);
+      const f=frames[i],k=way==='swap'?1:2/3,c=document.createElement('canvas'),x=c.getContext('2d');c.width=Math.round(f.width*k);c.height=Math.round(f.height*k);
       x.drawImage(f,0,0,c.width,c.height);
       const d=x.getImageData(0,0,c.width,c.height),q=d.data;
       for(let n=0;n<q.length;n+=4){const g=.2126*q[n]+.7152*q[n+1]+.0722*q[n+2];q[n]=q[n+1]=q[n+2]=way==='white'?255-(Math.min(q[n],q[n+1],q[n+2])-225)*10.2:way==='swap'?255-g:g}
       x.putImageData(d,0,0);
-      const {data}=await reader.recognize(c);if(over)return;mine.set(key,tidy(data.text));
+      const {data}=await reader.recognize(c,{},{text:true,blocks:part==='open'});if(over)return;mine.set(key,part==='open'?headlineIn(data):tidy(data.text));
     }
   };
   const stop=new Promise(ok=>{timer=setTimeout(ok,READ_MAX);signal.addEventListener('abort',ok,{once:true})});
   try{await Promise.race([work(),stop])}catch{}finally{over=true;clearTimeout(timer);reader?.terminate()}
   if(signal.aborted)throw{code:'cancelled'};
-  return mine.size?lines():null;
+  return{seen:got('end').length?lines('end'):null,open:got('open').length?lines('open'):null};
 }
 const question=m=>`Review this short social video before a person reviews it. Be strict: say what is weak, and do not praise to be kind.
 
@@ -596,7 +620,7 @@ Script${m.heard?', written automatically from the sound, with the second each li
 ${m.lines||'(none given, so use only the on-screen text and say what you cannot judge)'}
 """
 
-${m.seen?.length?'Words read automatically from the screen in the last 3 seconds. They may contain mistakes, so trust the picture:\n"""\n'+m.seen.slice(0,12).join('\n')+'\n"""\n\n':''}Score the hook (first 3 seconds) out of 10, with 2 points for each:
+${m.seen?.length?'Words read automatically from the screen in the last 3 seconds. They may contain mistakes, so trust the picture:\n"""\n'+m.seen.slice(0,12).join('\n')+'\n"""\n\n':''}${m.open?.length?'Biggest words read automatically from the screen in the first 3 seconds:\n"""\n'+m.open.slice(0,4).join('\n')+'\n"""\n\n':''}Score the hook (first 3 seconds) out of 10, with 2 points for each:
 1. Stops the scroll: would a busy person pause on the first frame or line?
 2. Specific: a real problem, question or surprise, not something any business could say?
 3. Right viewer: can they tell it is about them?
@@ -620,12 +644,12 @@ async function run(){
   $('out').scrollIntoView({block:'nearest'});
   try{
     busy('Looking at your video','Opening it...',1);
-    const script=$('script').value.trim(),heard=!!auto&&script===auto.trim(),said=talk,{ends,...m}=await picture(me.signal,said?.gaps);
+    const script=$('script').value.trim(),heard=!!auto&&script===auto.trim(),said=talk,{ends,starts,...m}=await picture(me.signal,said?.gaps);
     if(ctl!==me)return;
-    busy('Reading the ending','Looking for your brand and next step on screen...',100);
-    const seen=await readScreen(ends,names(),me.signal);
+    busy('Reading the screen','Looking for words at the start and end...',100);
+    const {seen,open}=await readScreen(ends,starts,names(),me.signal);
     if(ctl!==me)return;
-    report={...m,seen,talk:said&&{...said,gaps:m.gaps},name,script,heard,lines:heard?timed:script,brands:names(),aud:$('aud').value.trim()};show(report);
+    report={...m,seen,open,talk:said&&{...said,gaps:m.gaps},name,script,heard,lines:heard?timed:script,brands:names(),aud:$('aud').value.trim()};show(report);
   }catch(e){
     if(ctl!==me)return;
     if(old)show(old);
