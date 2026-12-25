@@ -54,6 +54,9 @@ ol button{flex:none;font-size:14px;border-color:var(--line)}
 .steps li{align-items:center;font:500 17px/1.4 Inter,sans-serif}.steps div{flex:1}.steps small{display:block;font-weight:400;font-size:15px;color:var(--soft)}
 .steps :is(button,a){flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:124px;padding:0 16px;font:600 15px Inter,sans-serif;border-radius:10px;border:0;background:var(--lime);color:var(--dark);text-decoration:none}
 .steps a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.full p{margin-top:12px;max-width:62ch}
+.ask{display:block;min-height:52px;min-width:220px;margin-top:14px;background:var(--lime);border-color:var(--lime);color:var(--dark);font-size:17px}.full .told{font-weight:500}
+details{margin-top:14px}summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 0;color:var(--soft);font-weight:500}summary:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.paste{margin-top:10px}
+@media(max-width:640px){.ask,.paste{width:100%}}
 @media(max-width:640px){.steps li{flex-wrap:wrap}.steps div{flex:1 1 100%}.steps :is(button,a){width:100%}}
 .share label{display:block;font-weight:600;margin:16px 0 6px}.share textarea{color:var(--ink);background:var(--bg);border-color:var(--soft)}.share textarea::placeholder{color:var(--soft)}.share textarea:focus-visible{outline-color:var(--ink)}
 .head{align-items:center}.score{font:600 clamp(40px,5vw,56px)/1 Outfit,sans-serif;font-variant-numeric:tabular-nums}.score small{font-size:.5em;color:var(--soft)}.rule{margin:8px 0 0}
@@ -92,7 +95,7 @@ ol button{flex:none;font-size:14px;border-color:var(--line)}
 {
 const $=i=>document.getElementById(i);
 const LABEL={pass:'Good',almost:'Nearly',fail:'Fix this',unsure:"Can't tell"};
-const EXAMPLE={D:34,W:1080,H:1920,script:'Hello everyone and welcome to our bakery.\nWe sell out by nine every single Sunday.\nSo now you can pick your bread on Saturday and collect it on Sunday morning without having to stand in the queue.\nOrder before 6pm on Saturday.'};
+const EXAMPLE={D:34,W:1080,H:1920,script:'Hello everyone and welcome to our bakery.\nWe sell out by nine every single Sunday.\nSo now you can pick your bread on Saturday and collect it on Sunday morning without having to stand in the queue.\nOrder before 6pm on Saturday.',talk:{onset:.4,gaps:[{from:19,to:24,words:0}]},moves:true};
 let url=null,file=null,report=null,ctl=null;
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
@@ -100,7 +103,7 @@ const say=m=>{$('err').textContent=m||'';$('err').hidden=!m};
 const sync=()=>{$('go').disabled=!ctl&&!file;$('go').textContent=ctl?'Stop':report?'Check again':'Check my video'};
 
 const MAX_MIN=5;
-let worker=null,job=0,hearing=null,auto='',timed='';
+let worker=null,job=0,hearing=null,auto='',timed='',talk=null;
 const note=m=>{$('heard').textContent=m||'';$('heard').hidden=!m};
 // Safari can't decode sound inside iPhone MOV files, so copy the AAC track out of the file first.
 // Reading only that track also keeps long phone videos out of memory. Returns null when there is none.
@@ -152,6 +155,25 @@ async function aacTrack(f){
   }
   return null;
 }
+// The speech model often says the first word is at 0:00 when it is later, so find it from the loudness of the voice range.
+function firstSound(pcm){
+  const step=1600,levels=[];let last=0;
+  for(let i=0;i+step<=pcm.length;i+=step){let sum=0;for(let k=i;k<i+step;k++){const d=pcm[k]-last;last=pcm[k];sum+=d*d}levels.push(Math.sqrt(sum/step))}
+  const loud=[...levels].sort((a,b)=>a-b)[Math.floor(levels.length*.9)]||0,over=levels.map(x=>x>loud*.12);
+  const at=over.findIndex((x,i)=>x&&over.slice(i,i+5).filter(Boolean).length>=3);
+  return at<0?0:at/10;
+}
+const words=x=>x.split(/\s+/).filter(w=>/[a-z0-9]/i.test(w)).length;
+// Lines with far more time than their words need hold a gap. The end gets longer, for a logo.
+function timing(lines,end,start){
+  const spare=(i)=>(lines[i+1]?.at??end)-lines[i].at-words(lines[i].text)/2.5;
+  const onset=lines[0].at||(spare(0)>=1.2?Math.min(start,spare(0)):0),gaps=[];
+  lines.forEach((l,i)=>{
+    const from=i?l.at:onset,to=lines[i+1]?.at??end,n=words(l.text);
+    if(to-from-n/2.5>=(i===lines.length-1?5:2.5))gaps.push({from,to,words:n});
+  });
+  return{onset,gaps};
+}
 async function sound(f){
   const Ctx=window.OfflineAudioContext||window.webkitOfflineAudioContext,decode=d=>new Ctx(1,1,16000).decodeAudioData(d);
   const track=await aacTrack(f).catch(()=>null);
@@ -159,7 +181,7 @@ async function sound(f){
   const n=Math.min(b.length,MAX_MIN*60*16000),pcm=new Float32Array(n);
   for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)pcm[i]+=d[i]/b.numberOfChannels}
   let peak=0;for(const x of pcm)peak=Math.max(peak,Math.abs(x));
-  return{pcm,quiet:peak<.005,cut:b.length>n};
+  return{pcm,quiet:peak<.005,cut:b.length>n,start:firstSound(pcm),end:n/16000};
 }
 function transcribe(pcm,id){
   worker??=new Worker(new URL('speech/listen.js',document.baseURI),{type:'module'});
@@ -178,7 +200,7 @@ function transcribe(pcm,id){
 async function listen(f){
   const id=++job,box=$('script');
   if(box.value===auto)box.value='';
-  auto=timed='';note('Opening the sound...');
+  auto=timed='';talk=null;note('Opening the sound...');
   try{
     const s=await sound(f).catch(()=>null);
     if(job!==id)return;
@@ -187,6 +209,7 @@ async function listen(f){
     const lines=(await transcribe(s.pcm,id)).map(l=>({at:l.at||0,text:l.text.replace(/\[[^\]]*\]|\([^)]*\)|♪/g,'').trim()})).filter(l=>/[a-z0-9]/i.test(l.text));
     if(job!==id)return;
     if(!lines.length||/^(you|bye|thank you|thanks for watching)[.!]?$/i.test(lines.map(l=>l.text).join(' '))){note('No speech heard in this video.');return}
+    talk=timing(lines,s.end,s.start);
     if(box.value.trim()){note('Kept the script you typed.');return}
     auto=box.value=lines.map(l=>l.text).join('\n');timed=lines.map(l=>'['+l.at.toFixed(1)+'s] '+l.text).join('\n');
     note('Heard from the video'+(s.cut?' (first '+MAX_MIN+' minutes)':'')+'. Fix any wrong words, such as brand names.');
@@ -194,22 +217,53 @@ async function listen(f){
 }
 
 const GREETING=/^(hi|hello|welcome|good (morning|afternoon|evening)|hey (everyone|everybody|guys|all|there)|in this video|today (we|i))\b/i;
+// An opening has a pull when it asks, speaks to the viewer, or names a problem, a surprise or a number.
+const PULL=[/\?$/,/^(why|how|what if|imagine|ever)\b/i,/\b(you|your|you're|you've|yours)\b/i,
+  /\b(empty|lost|los(e|es|ing)|stop|never|nobody|no one|nothing|none|wrong|mistakes?|worst|cheating|secret|quit|quiet|broken?|miss(ed|ing|es)?|without|can't|won't|don't|didn't|isn't|zero|cost(s|ing)?|gone|wast(e|ed|ing)|late|angry|hungry|s(e|o)ld? out|sell out|dead|problem|hate|instead|but|yet|someone else|only|still|truth|ghost(ed)?|fail(s|ed|ing)?|disappear(s|ed)?|cancel(s|led|ling)?|weeks|free|too (many|much|few))\b/i,
+  /[£$€%]|\b(?!(19|20)\d\d\b)\d+/];
+const PROBLEM=PULL[3];
+const ABOUT_US=/^(we|we're|i|i'm|our|this is (our|my)|introducing|meet our|my name|at [A-Z]\w+,? we)\b/i;
+const pulls=x=>ABOUT_US.test(x)?PROBLEM.test(x):PULL.some(p=>p.test(x));
+// A next step is an instruction, so the action must start a clause or follow "you can". "Things get better" is not one.
+const ACTION="(?:book|order|reserve|claim|call|tap|click|press|visit|try|download|install|follow|message|dm|text|email|contact|sign up|join|start|shop|buy|scan|reply|comment|save|share|subscribe|grab|swipe|search|ask|send|register|request|pick up|check out|find out|learn more|head to|come (?:to|in|and|back|by|visit|see)|see (?:how|it|us|the|our|more)|watch (?:the|how|our)|get (?:your|yours|a|an|the|it|one|in touch|started|\\d+))";
+const NEXT=new RegExp("(?:^|[,:;-]\\s*|\\b(?:and|then|now|just|please|so|today|you can|you could|why not)\\s+)"+ACTION+"\\b(?!\\s+(?:is|are|was|were|went|go|goes|numbers|sales|it a day)\\b)|\\blink in (?:the |our |my )?(?:bio|description|comments)\\b","i");
+// Automatic scripts can lose the full stop before the last line, as in "Touch2Success Book your free demo".
+const RUN_ON=/\w (Book|Order|Reserve|Claim|Call|Tap|Click|Visit|Try|Download|Scan|Get) (a|an|your|yours|the|us|now|today|by|before|it)\b/;
+const span=g=>clock(g.from)+' to '+clock(g.to);
 // Simple measured rules. They do not judge whether the idea is good.
-function basics({D,W,H,script}){
-  const lines=(script.match(/[^.!?\n]+[.!?]*/g)||[]).map(x=>x.trim()).filter(x=>/[a-z0-9]/i.test(x)),count=x=>x.split(/\s+/).filter(w=>/[a-z0-9]/i.test(w)).length;
+function basics({D,W,H,script,talk,moves}){
+  const lines=(script.match(/[^.!?\n]+[.!?]*/g)||[]).map(x=>x.trim()).filter(x=>/[a-z0-9]/i.test(x)),count=words;
   const rows=[],add=(name,result,note,fix='')=>rows.push({name,result,note,fix}),level=(v,good,ok)=>v<=good?'pass':v<=ok?'almost':'fail';
   const secs=Math.round(D),pace=count(script)/D,ratio=W/H;
+  if(!lines.length)add('Opening line','unsure','There is no script to check.');
+  else{
+    const first=lines[0],n=count(first),greet=GREETING.test(first),hook=n<=3&&lines[1]&&!greet?first+' '+lines[1]:first,pull=pulls(hook)||pulls(first),us=ABOUT_US.test(first)&&!pull;
+    const better=lines.slice(1).find(x=>count(x)>=3&&count(x)<=10&&pulls(x)&&!NEXT.test(x)&&!GREETING.test(x)&&!/^(so|and|but|then|or|also)\b/i.test(x));
+    const swap=better?'You could start with this line from your script: "'+better+'"':'Open on the viewer\'s problem, a question or a surprise.';
+    const quoted='"'+(pull&&!pulls(first)?hook:first)+'" ';
+    if(greet)add('Opening line','fail',quoted+'is a greeting, so nothing pulls people in.','Skip the greeting. '+swap);
+    else if(us)add('Opening line','fail',quoted+'is about you, not the viewer.',swap);
+    else if(!pull)add('Opening line','almost',quoted+'has no clear problem, question or surprise.',swap);
+    else if(n>10)add('Opening line',n<=16?'almost':'fail',quoted+'has a pull, but it is '+n+' words.','Cut '+(n-10)+(n===11?' word':' words')+' to get it down to 10.');
+    else add('Opening line','pass',quoted+'gives a reason to keep watching.');
+  }
+  const late=talk&&talk.onset>1.5,still=moves===false;
+  if(talk||moves!=null)add('First 3 seconds',late&&(still||talk.onset>3)?'fail':late||still?'almost':'pass',
+    [talk?(late?'The first words come at about '+talk.onset.toFixed(1)+' seconds.':'The talking starts early.'):'',moves==null?'':still?'The picture hardly moves.':'The picture moves.'].filter(Boolean).join(' '),
+    [late?'Cut the start so the first words land in the first second.':'',still?'Open on movement or a change of shot.':''].filter(Boolean).join(' '));
+  if(!lines.length)add('Next step','unsure','There is no script to check.');
+  else{const end=lines.slice(-2).reverse().find(x=>NEXT.test(x)||RUN_ON.test(x));add('Next step',end?'pass':'fail',end?'It ends with "'+end+'"':'Nothing in the last two lines tells people what to do.','End with one action, such as "Order before 6pm".'+(talk?' If a word was misheard, correct it in the script.':''))}
+  if(talk){
+    const g=[...talk.gaps].sort((a,b)=>(b.to-b.from)-(a.to-a.from))[0],more=talk.gaps.length-1;
+    add('Quiet gaps',!g?'pass':g.still||g.to-g.from-g.words/2.5>=6?'fail':'almost',!g?'No long gaps in the talking.':(g.words?'Only '+g.words+(g.words===1?' word':' words'):'Nothing said')+' from '+span(g)+(g.still?', and the picture hardly moves.':'.')+(more?' '+more+' more like this.':''),'Trim that part, or fill it with a line or a new shot.');
+  }
   add('Length',level(D,30,60),'The video is '+secs+' seconds long.','Cut about '+Math.max(1,secs-30)+(secs-30>1?' seconds':' second')+' to get it down to 30.');
   add('Fits a phone screen',ratio<=.6?'pass':ratio<1?'almost':'fail','The video is '+W+' by '+H+'.','Export it as 1080 by 1920.');
-  if(!lines.length){for(const n of ['Opening line','Speaking speed','Sentence length','Next step'])add(n,'unsure','There is no script to check.');return rows}
-  const first=lines[0],n=count(first),greet=GREETING.test(first);
-  const next=lines[1]&&count(lines[1])>2&&count(lines[1])<=8&&!/^(my name|i'm|i am|we're|we are|this is|so|and|but|today)\b/i.test(lines[1])&&!GREETING.test(lines[1])?lines[1]:'';
-  add('Opening line',greet?'fail':level(n,8,12),'"'+first+'" '+(greet?'is a slow start.':'is '+n+(n===1?' word.':' words.')),greet?'Skip the greeting. '+(next?'You could start with your next line: "'+next+'"':'Open on the problem or the surprise.'):'Cut '+(n-8)+(n===9?' word':' words')+' to get it down to 8.');
-  add('Speaking speed',level(pace,2.7,3.2),'About '+pace.toFixed(1)+' words a second.','Cut about '+Math.max(1,Math.ceil(count(script)-2.7*D))+' words, or give the lines more time.');
+  if(!lines.length){for(const n of ['Speaking speed','Sentence length'])add(n,'unsure','There is no script to check.');return rows}
+  const slow=pace<1;
+  add('Speaking speed',slow?'almost':level(pace,2.7,3.2),'About '+pace.toFixed(1)+' words a second.',slow?'That is very few words. Shorten the video, or make sure the words on screen tell the story.':'Cut about '+Math.max(1,Math.ceil(count(script)-2.7*D))+' words, or give the lines more time.');
   const long=lines.reduce((a,x)=>count(x)>count(a)?x:a),m=count(long);
   add('Sentence length',level(m,12,18),'The longest sentence has '+m+' words'+(m>12?': "'+long+'"':'.'),'Split it into two short sentences.');
-  const end=lines.slice(-2).reverse().find(x=>/\b(book|order|call|tap|click|visit|try|download|follow|message|text|sign up|join|start|get|shop|buy|scan|reply|comment|learn more|find out)\b/i.test(x));
-  add('Next step',end?'pass':'fail',end?'It ends with "'+end+'"':'No clear next step in the last two lines.','End with one action, such as "Order before 6pm".');
   return rows;
 }
 function verdict(rows){
@@ -219,11 +273,11 @@ function verdict(rows){
   return a?a+(a===1?' thing':' things')+' could be better':'Basics look good';
 }
 function copier(label,text){const b=el('button','',label);b.type='button';b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Copied'}catch{b.textContent="Couldn't copy"}setTimeout(()=>b.textContent=label,1600)};return b}
-// Points add up to 10. "Nearly" earns half. The opening line counts most.
-const POINTS={'Opening line':3,'Next step':2,'Length':2,'Fits a phone screen':1,'Speaking speed':1,'Sentence length':1},PASS_MARK=8;
+// Points add up to 10. "Nearly" earns half. Timing checks need a video with speech, so without them the rest is scaled up.
+const POINTS={'Opening line':3,'Next step':2,'First 3 seconds':1,'Quiet gaps':1,'Length':1,'Fits a phone screen':1,'Speaking speed':.5,'Sentence length':.5},PASS_MARK=8;
 function decision(rows){
   if(rows.some(x=>x.result==='unsure'))return{score:null,label:'Not scored yet',tone:'unsure'};
-  const score=Math.floor(rows.reduce((a,x)=>a+POINTS[x.name]*({pass:1,almost:.5}[x.result]||0),0));
+  const sum=f=>rows.reduce((a,x)=>a+POINTS[x.name]*f(x),0),score=Math.floor(10*sum(x=>({pass:1,almost:.5}[x.result]||0))/sum(()=>1)+1e-9);
   const yes=score>=PASS_MARK&&!rows.some(x=>x.result==='fail');
   return{score,label:yes?'Approved':'Not approved',tone:yes?'pass':'fail'};
 }
@@ -256,9 +310,11 @@ const LINK_MAX=7000;
 function whatsapp(m,rows){
   const s=el('section','share'),label=el('label','',"Claude's reply (optional)"),box=el('textarea'),bar=el('div','float'),a=el('a','wa','Share on WhatsApp'),copy=el('button','','Copy feedback'),hint=el('p','hint');
   box.id='reply';label.htmlFor='reply';box.placeholder="Paste Claude's reply here to send it with the basic checks.";
+  const paste=el('button','paste','Paste reply');paste.type='button';paste.hidden=!navigator.clipboard?.readText;
+  paste.onclick=()=>navigator.clipboard.readText().then(t=>{if(t.trim()){box.value=t.trim();update()}else tell("Copy Claude's reply first.")},()=>{box.focus();tell('Press and hold in the box, then paste.')});
   a.target='_blank';a.rel='noopener';copy.type='button';hint.setAttribute('role','status');
   const v=decision(rows),{fixes,need,score}=plan(rows),names=r=>rows.filter(c=>c.result===r).map(c=>c.name.toLowerCase()).join(', ');
-  const todo=v.score==null?'Add the script to get a score.':!fixes.length?'All 6 basic checks are good.':!need?'Good to go. '+(fixes.length===1?'One small change':'Small changes')+' would make it 10/10.':
+  const todo=v.score==null?'Add the script to get a score.':!fixes.length?'All '+rows.length+' basic checks are good.':!need?'Good to go. '+(fixes.length===1?'One small change':'Small changes')+' would make it 10/10.':
     (need===1?'Fix number 1':need===fixes.length?(need===2?'Fix both':'Fix all '+need):'Fix numbers 1 to '+need)+' below to get it approved at '+score+'/10.';
   const basic=['*Video check: '+v.label+(v.score==null?'':', '+v.score+'/10')+'*\n'+(title(m)?title(m)+'\n':'')+'\n'+todo,
     names('pass')&&'*Already good:* '+names('pass'),
@@ -274,23 +330,41 @@ function whatsapp(m,rows){
   a.onclick=()=>{if(long)navigator.clipboard.writeText(long).then(()=>tell("Claude's reply is copied. Paste it into the chat after the basic checks."),()=>tell("Couldn't copy the reply. Copy it from the box and paste it into the chat."))};
   copy.onclick=()=>navigator.clipboard.writeText(full()).then(()=>{copy.textContent='Copied';clearTimeout(timer);timer=setTimeout(()=>copy.textContent='Copy feedback',2000)},()=>tell("Couldn't copy on this device. Use Share on WhatsApp instead."));
   box.oninput=update;update();bar.append(hint,a,copy);
-  s.append(el('h3','',"Add Claude's reply"),label,box,bar);return s;
+  s.append(el('h3','',"Add Claude's reply"),label,box,paste,bar);return s;
 }
+const PROMPT_MAX=7000;
 function handoff(m){
-  const s=el('section','full'),l=el('ol','steps');s.append(el('h3','','Full feedback from Claude'),el('p','','Works with any Claude account, in the app or a browser.'),l);
-  const step=(t,sub,c)=>{const li=el('li'),d=el('div','',t);d.append(el('small','',sub));li.append(d,c);l.append(li)};
-  const shot=new File([m.image],'video-frames.jpg',{type:'image/jpeg'}),phone=matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[shot]});
-  const save=el('button','','Save picture');save.type='button';
-  save.onclick=async()=>{
-    if(phone)try{await navigator.share({files:[shot]});return}catch(e){if(e?.name==='AbortError')return}
-    const a=el('a'),u=URL.createObjectURL(shot);a.href=u;a.download=shot.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+  const s=el('section','full'),q=question(m),shot=new File([m.image],'video-frames.jpg',{type:'image/jpeg'}),wide=claudeLink(q);
+  const phone=matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[shot],text:q});
+  const how=el('p','',phone?'Tap the button, choose Claude, then send.':'Opens Claude with the question filled in. Paste the picture there, then send.'),ask=el('button','ask',phone?'Send to Claude':'Ask Claude'),told=el('p','told');
+  ask.type='button';told.setAttribute('role','status');told.hidden=true;
+  const tell=t=>{told.textContent=t;told.hidden=!t};
+  const save=()=>{const a=el('a'),u=URL.createObjectURL(shot);a.href=u;a.download=shot.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)};
+  ask.onclick=async()=>{
+    if(phone){
+      const copied=navigator.clipboard?.writeText(q).then(()=>true,()=>false);
+      try{await navigator.share({files:[shot],text:q})}catch(e){if(e?.name!=='AbortError'){tell('Sharing did not work here. Use the steps below.');more.open=true}return}
+      if(await copied)tell('If the question is missing in Claude, paste it. It is already copied.');
+      return;
+    }
+    let copied=true;
+    try{await navigator.clipboard.write([new ClipboardItem({'image/png':m.png})])}catch{copied=false;save()}
+    const how=copied?'The picture is copied. In Claude, paste it with '+(/Mac/.test(navigator.platform)?'Cmd':'Ctrl')+'+V and send.':'The picture is in your downloads. Attach it in Claude and send.';
+    if(!wide){tell('This script is too long to fill in. Use the steps below.');more.open=true;return}
+    const tab=window.open(wide,'_blank');if(tab)tab.opener=null;
+    tell(tab?how:'Your browser blocked the new tab. Use the steps below.');if(!tab)more.open=true;
   };
+  const more=el('details'),l=el('ol','steps');more.append(el('summary','','Do it step by step instead'),l);
+  const step=(t,sub,c)=>{const li=el('li'),d=el('div','',t);d.append(el('small','',sub));li.append(d,c);l.append(li)};
+  const b=el('button','','Save picture');b.type='button';
+  b.onclick=async()=>{if(phone)try{await navigator.share({files:[shot]});return}catch(e){if(e?.name==='AbortError')return}save()};
   const open=el('a','','Open Claude');open.href='https://claude.ai/new';open.target='_blank';open.rel='noopener';
-  step('Save the picture',m.n+' frames from your video in one image.',save);
-  step('Copy the question','It includes your script.',copier('Copy question',question(m)));
+  step('Save the picture',m.n+' frames from your video in one image.',b);
+  step('Copy the question','It includes your script.',copier('Copy question',q));
   step('Send both to Claude','Paste the question and attach the picture.',open);
-  return s;
+  s.append(el('h3','','Full feedback from Claude'),how,ask,told,more);return s;
 }
+const claudeLink=q=>{const u='https://claude.ai/new?q='+encodeURIComponent(q);return u.length>PROMPT_MAX?'':u};
 function busy(title,text,pct){
   if(!$('bt')){const b=el('div','busy'),h=el('h2'),bar=el('div','bar'),p=el('p');h.id='bt';p.id='bp';bar.append(el('i'));bar.firstChild.id='bi';b.append(h,bar,p);$('out').replaceChildren(b)}
   $('bt').textContent=title;$('bp').textContent=text;$('bi').style.width=pct+'%';
@@ -303,7 +377,10 @@ function pick(f){
 }
 const until=(v,ev,ms,go)=>new Promise((ok,no)=>{const end=(fn,x)=>{clearTimeout(t);v.removeEventListener(ev,a);v.removeEventListener('error',b);fn(x)},a=()=>end(ok),b=()=>end(no,{code:'video'}),t=setTimeout(b,ms);v.addEventListener(ev,a);v.addEventListener('error',b);go()});
 const PER=12,OPEN=5;
-async function picture(signal){
+// Average change between two small grey copies of the frame, from 0 to 1.
+const grey=v=>{const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});c.width=36;c.height=64;x.drawImage(v,0,0,36,64);const d=x.getImageData(0,0,36,64).data,g=[];for(let i=0;i<d.length;i+=4)g.push((d[i]+d[i+1]+d[i+2])/765);return g};
+const STILL=.006,moving=shots=>shots.slice(1).some((g,i)=>g.reduce((a,x,k)=>a+Math.abs(x-shots[i][k]),0)/g.length>STILL);
+async function picture(signal,gaps=[]){
   const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';
   try{
     await until(v,'loadeddata',30000,()=>{v.src=url;v.load()});
@@ -311,18 +388,20 @@ async function picture(signal){
     const D=v.duration,W=v.videoWidth,H=v.videoHeight;if(!W||!isFinite(D))throw{code:'video'};
     const open=Math.min(3,D),times=Array.from({length:OPEN},(_,i)=>open*i/OPEN);
     if(D>3){const n=PER-OPEN;for(let i=0;i<n;i++)times.push(3+(D-3.15)*i/Math.max(1,n-1))}
-    const cols=W>H?3:4,cw=Math.round(1560/cols),ch=Math.round(cw*H/W),out=[];
+    const cols=W>H?3:4,cw=Math.round(1560/cols),ch=Math.round(cw*H/W),out=[],start=[];let png;
+    const seek=async t=>{if(signal.aborted)throw{code:'cancelled'};if(Math.abs(v.currentTime-t)>.001)await until(v,'seeked',15000,()=>{v.currentTime=t})};
     for(let s=0;s<times.length;s+=PER){
       const part=times.slice(s,s+PER),c=document.createElement('canvas'),x=c.getContext('2d');c.width=cols*cw;c.height=Math.ceil(part.length/cols)*(ch+30);x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
       for(let i=0;i<part.length;i++){
-        if(signal.aborted)throw{code:'cancelled'};
-        const t=Math.max(0,Math.min(part[i],D-.05));if(Math.abs(v.currentTime-t)>.001)await until(v,'seeked',15000,()=>{v.currentTime=t});
+        const t=Math.max(0,Math.min(part[i],D-.05));await seek(t);if(s+i<OPEN)start.push(grey(v));
         const px=i%cols*cw,py=Math.floor(i/cols)*(ch+30);x.drawImage(v,px,py+30,cw,ch);x.fillStyle='#000';x.font='bold 22px sans-serif';x.fillText(t.toFixed(1)+'s',px+8,py+23);
         busy('Looking at your video','Frame '+(s+i+1)+' of '+times.length,(s+i+1)/times.length*100);
       }
-      out.push(await new Promise(r=>c.toBlob(r,'image/jpeg',.88)));
+      out.push(await new Promise(r=>c.toBlob(r,'image/jpeg',.88)));png??=await new Promise(r=>c.toBlob(r,'image/png'));
     }
-    return{image:out[0],D,W,H,n:times.length};
+    const quiet=[];
+    for(const g of gaps){const shots=[];for(let i=1;i<=4;i++){await seek(Math.min(g.from+(g.to-g.from)*i/5,D-.05));shots.push(grey(v))}quiet.push({...g,still:!moving(shots)})}
+    return{image:out[0],png,D,W,H,n:times.length,moves:moving(start),gaps:quiet};
   }finally{v.removeAttribute('src');v.load()}
 }
 const question=m=>`Review this short social video before it goes to the team. Judge only the hook and the script.
@@ -355,9 +434,9 @@ async function run(){
   try{
     busy('Listening to your video','The first time takes longer.',1);
     await Promise.race([hearing,new Promise((_,no)=>me.signal.addEventListener('abort',()=>no({code:'cancelled'}),{once:true}))]);
-    const script=$('script').value.trim(),heard=!!auto&&script===auto.trim(),m=await picture(me.signal);
+    const script=$('script').value.trim(),heard=!!auto&&script===auto.trim(),said=talk,m=await picture(me.signal,said?.gaps);
     if(ctl!==me)return;
-    report={...m,name,script,heard,lines:heard?timed:script,aud:$('aud').value.trim()};show(report);
+    report={...m,talk:said&&{...said,gaps:m.gaps},name,script,heard,lines:heard?timed:script,aud:$('aud').value.trim()};show(report);
   }catch(e){
     if(ctl!==me)return;
     if(old)show(old);else showExample();
