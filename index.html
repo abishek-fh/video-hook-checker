@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video hook checker</title>
+<meta name="description" content="Check the hook and script of a short social video.">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1f24);--ink:light-dark(#0f2a30,#e9f3f1);--soft:light-dark(#4b636a,#a5bdc0);--line:light-dark(#d5dfdf,#28444b);--teal:#123e47;--lime:#b8d878;--dark:#0d2b1f;
+--ok:light-dark(#23702f,#a5dc8c);--mid:light-dark(#8a5300,#f3c36b);--bad:light-dark(#b3261e,#ff9d92)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
+p{margin:0}[hidden]{display:none!important}
+main{display:grid;grid-template-columns:minmax(270px,400px) minmax(0,1fr);min-height:100vh}
+.side{background:var(--teal);color:#fff;padding:28px clamp(16px,3vw,36px) 36px}
+.side h1{font-size:34px}.side>p{color:#cfe0e0;margin:8px 0 20px}
+.drop{display:grid;place-items:center;text-align:center;aspect-ratio:9/13;max-height:460px;margin:0 auto;width:100%;max-width:318px;border:2px dashed #7fa5aa;border-radius:22px;padding:20px;cursor:pointer;background:#0d3038}
+.drop:hover,.drop.over{border-color:var(--lime);background:#0a282f}
+.drop b{font:600 22px/1.2 Outfit,sans-serif;display:block;margin:12px 0 6px}.drop span{color:#cfe0e0;font-size:14px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=file]:focus-visible+.drop{outline:3px solid var(--lime);outline-offset:3px}
+video{display:block;margin:0 auto;max-width:100%;max-height:460px;border-radius:18px;background:#000}
+.file{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:14px;color:#cfe0e0}.file span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+label.f{display:block;font-weight:600;margin:20px 0 6px}label.f small{font-weight:400;color:#cfe0e0;font-size:14px}
+textarea,input[type=text]{width:100%;font:16px/1.45 Inter,system-ui,sans-serif;color:#fff;background:#0d3038;border:1px solid #5f888e;border-radius:10px;padding:11px 12px}
+textarea{min-height:120px;resize:vertical}::placeholder{color:#a9c3c6;opacity:1}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:44px;border-radius:10px;padding:0 18px;border:1px solid currentColor;background:none;color:inherit;cursor:pointer}
+button.go{width:100%;min-height:52px;margin-top:20px;background:var(--lime);border-color:var(--lime);color:var(--dark);font-size:17px}
+button:disabled{opacity:.55;cursor:default}:is(button,textarea,input,video):focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.out :is(button):focus-visible{outline-color:var(--ink)}
+.side .heard{font-size:14px;color:#cfe0e0;margin:6px 0 0}.side .note{font-size:14px;margin:14px 0 0}.side .err{color:#ffd0ca;font-weight:500;font-size:15px;margin:12px 0 0}
+.out{padding:28px clamp(16px,4vw,56px) 56px}.out>div{max-width:820px}
+.tag{font-size:14px;color:var(--soft);margin-bottom:14px}
+.head{display:flex;flex-wrap:wrap;gap:14px;align-items:start;justify-content:space-between}
+.big{font-size:clamp(32px,4.4vw,48px)}.head h2{font-size:clamp(32px,4.4vw,48px)}
+.sum{font-size:18px;margin:12px 0 0;max-width:62ch}
+.first{background:var(--lime);color:var(--dark);border-radius:14px;padding:16px 18px;margin:22px 0 6px}.first b{display:block;font-family:Outfit,sans-serif;font-size:18px;margin-bottom:2px}
+section{margin-top:30px}section h3{font-size:24px;display:flex;justify-content:space-between;gap:12px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:8px}
+section h3 span{font:500 15px Inter,sans-serif;color:var(--soft)}
+.row{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 14px;padding:14px 0;border-bottom:1px solid var(--line)}
+.res{font-weight:600}.pass{color:var(--ok)}.almost{color:var(--mid)}.fail{color:var(--bad)}.unsure{color:var(--soft)}
+.row b{font-weight:600}.row p{margin-top:2px}.row .fix{margin-top:6px}.row .fix i{font-style:normal;font-weight:600}
+.at{min-height:32px;padding:0 10px;font-size:14px;margin-inline-start:8px;border-color:var(--line)}
+span.at{color:var(--soft);padding:0}
+ol{margin:0;padding:0;list-style:none}ol li{padding:14px 0;border-bottom:1px solid var(--line);font:500 19px/1.35 Outfit,sans-serif;display:flex;gap:12px;align-items:center;justify-content:space-between}
+ol button{flex:none;font-size:14px;border-color:var(--line)}
+.busy{padding:12vh 0;max-width:460px}.busy h2{font-size:34px;margin-bottom:10px}.bar{height:10px;border-radius:9px;background:var(--line);overflow:hidden;margin:20px 0}.bar i{display:block;height:100%;width:0;background:var(--lime);transition:width .3s}
+@media(max-width:640px){main{grid-template-columns:minmax(0,1fr);min-height:0}.drop{aspect-ratio:auto;min-height:220px;max-width:none}.row{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+.steps li{align-items:center;font:500 17px/1.4 Inter,sans-serif}.steps div{flex:1}.steps small{display:block;font-weight:400;font-size:15px;color:var(--soft)}
+.steps :is(button,a){flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:124px;padding:0 16px;font:600 15px Inter,sans-serif;border-radius:10px;border:0;background:var(--lime);color:var(--dark);text-decoration:none}
+.steps a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.full p{margin-top:12px;max-width:62ch}
+@media(max-width:640px){.steps li{flex-wrap:wrap}.steps div{flex:1 1 100%}.steps :is(button,a){width:100%}}
+.share label{display:block;font-weight:600;margin:16px 0 6px}.share textarea{color:var(--ink);background:var(--bg);border-color:var(--soft)}.share textarea::placeholder{color:var(--soft)}.share textarea:focus-visible{outline-color:var(--ink)}
+.wa{display:flex;align-items:center;justify-content:center;width:fit-content;min-height:48px;margin-top:14px;padding:0 22px;font-weight:600;border-radius:10px;background:var(--lime);color:var(--dark);text-decoration:none}.wa:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.share .hint{font-size:15px;color:var(--soft);margin-top:10px}
+@media(max-width:640px){.wa{width:100%}}
+</style>
+</head>
+<body>
+<main>
+<div class="side">
+  <h1>Video hook checker</h1>
+  <p>Check your hook and script before you send the video for review. No login needed.</p>
+  <input type="file" id="file" accept="video/*" aria-label="Choose a video">
+  <label class="drop" id="drop" for="file"><div>
+    <svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true"><rect x="12" y="3" width="34" height="52" rx="7" fill="#b8d878"/><rect x="16" y="9" width="26" height="38" rx="2" fill="#123e47"/><path d="M25 20v16l13-8z" fill="#fff"/></svg>
+    <b>Add your video</b><span>Drop it here or tap to choose. MP4 works best.</span></div></label>
+  <div id="player" hidden><video id="vid" controls playsinline preload="auto"></video>
+    <div class="file"><span id="fname"></span><button id="swap" type="button">Change</button></div></div>
+  <label class="f" for="script">Script <small>(written for you from the video)</small></label>
+  <textarea id="script" maxlength="12000" placeholder="Add a video and its spoken words appear here. English only."></textarea>
+  <p class="heard" id="heard" role="status" hidden></p>
+  <label class="f" for="aud">Who is it for? <small>(optional)</small></label>
+  <input type="text" id="aud" maxlength="200" placeholder="Takeaway owners, new customers">
+  <button class="go" id="go" type="button" disabled>Check my video</button>
+  <p class="err" id="err" role="alert" hidden></p>
+  <p class="note">Your video, its sound and your script stay on this device. Nothing is sent anywhere unless you send it to Claude or WhatsApp yourself.</p>
+</div>
+<div class="out" aria-live="polite"><div id="out"></div></div>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const LABEL={pass:'Good',almost:'Nearly',fail:'Fix this',unsure:"Can't tell"};
+const EXAMPLE={D:34,W:1080,H:1920,script:'Hello everyone and welcome to our bakery.\nWe sell out by nine every single Sunday.\nSo now you can pick your bread on Saturday and collect it on Sunday morning without having to stand in the queue.\nOrder before 6pm on Saturday.'};
+let url=null,file=null,report=null,ctl=null;
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const say=m=>{$('err').textContent=m||'';$('err').hidden=!m};
+const sync=()=>{$('go').disabled=!ctl&&!file;$('go').textContent=ctl?'Stop':report?'Check again':'Check my video'};
+
+const MAX_MIN=5;
+let worker=null,job=0,hearing=null,auto='',timed='';
+const note=m=>{$('heard').textContent=m||'';$('heard').hidden=!m};
+async function sound(f){
+  const Ctx=window.OfflineAudioContext||window.webkitOfflineAudioContext,b=await new Ctx(1,1,16000).decodeAudioData(await f.arrayBuffer());
+  const n=Math.min(b.length,MAX_MIN*60*16000),pcm=new Float32Array(n);
+  for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)pcm[i]+=d[i]/b.numberOfChannels}
+  let peak=0;for(const x of pcm)peak=Math.max(peak,Math.abs(x));
+  return{pcm,quiet:peak<.005,cut:b.length>n};
+}
+function transcribe(pcm,id){
+  worker??=new Worker(new URL('speech/listen.js',document.baseURI),{type:'module'});
+  const w=worker,seen={};
+  return new Promise((ok,no)=>{
+    w.onerror=e=>{worker=null;w.terminate();no(new Error(e.message||'worker'))};
+    w.onmessage=({data:d})=>{
+      if(d.type==='load'){seen[d.file]=d.loaded;const mb=Object.values(seen).reduce((a,x)=>a+x,0)/1e6;if(job===id)note('Getting ready to listen: '+Math.round(mb)+' of 44 MB')}
+      else if(d.id!==id)return;
+      else if(d.type==='hearing'){if(job===id)note('Listening to the video...')}
+      else if(d.type==='done')ok(d.lines);else no(new Error(d.message));
+    };
+    w.postMessage({id,pcm},[pcm.buffer]);
+  });
+}
+async function listen(f){
+  const id=++job,box=$('script');
+  if(box.value===auto)box.value='';
+  auto=timed='';note('Opening the sound...');
+  try{
+    const s=await sound(f).catch(()=>null);
+    if(job!==id)return;
+    if(!s||s.quiet){note('No sound found in this video. Paste the script if it has one.');return}
+    const lines=(await transcribe(s.pcm,id)).map(l=>({at:l.at||0,text:l.text.replace(/\[[^\]]*\]|\([^)]*\)|♪/g,'').trim()})).filter(l=>/[a-z0-9]/i.test(l.text));
+    if(job!==id)return;
+    if(!lines.length||/^(you|bye|thank you|thanks for watching)[.!]?$/i.test(lines.map(l=>l.text).join(' '))){note('No speech heard in this video.');return}
+    if(box.value.trim()){note('Kept the script you typed.');return}
+    auto=box.value=lines.map(l=>l.text).join('\n');timed=lines.map(l=>'['+l.at.toFixed(1)+'s] '+l.text).join('\n');
+    note('Heard from the video'+(s.cut?' (first '+MAX_MIN+' minutes)':'')+'. Fix any wrong words, such as brand names.');
+  }catch{if(job===id)note("Couldn't listen on this device. Paste the script instead.")}
+}
+
+// Simple measured rules. They do not judge whether the idea is good.
+function basics({D,W,H,script}){
+  const lines=(script.match(/[^.!?\n]+[.!?]*/g)||[]).map(x=>x.trim()).filter(x=>/[a-z0-9]/i.test(x)),count=x=>x.split(/\s+/).filter(w=>/[a-z0-9]/i.test(w)).length;
+  const rows=[],add=(name,result,note,fix='')=>rows.push({name,result,note,fix}),level=(v,good,ok)=>v<=good?'pass':v<=ok?'almost':'fail';
+  const secs=Math.round(D),pace=count(script)/D,ratio=W/H;
+  add('Length',level(D,30,60),'The video is '+secs+' seconds long.','Aim for 30 seconds or less.');
+  add('Fits a phone screen',ratio<=.6?'pass':ratio<1?'almost':'fail','The video is '+W+' by '+H+'.','Export it as 1080 by 1920.');
+  if(!lines.length){for(const n of ['Opening line','Speaking speed','Sentence length','Next step'])add(n,'unsure','There is no script to check.');return rows}
+  const first=lines[0],n=count(first),greet=/^(hi|hello|welcome|good (morning|afternoon|evening)|hey (everyone|everybody|guys|all|there)|in this video|today (we|i))\b/i.test(first);
+  add('Opening line',greet?'fail':level(n,8,12),'"'+first+'" '+(greet?'is a slow start.':'is '+n+(n===1?' word.':' words.')),greet?'Skip the greeting. Open on the problem or the surprise.':'Cut it to 8 words or fewer.');
+  add('Speaking speed',level(pace,2.7,3.2),'About '+pace.toFixed(1)+' words a second.','Cut some words, or give the lines more time.');
+  const long=lines.reduce((a,x)=>count(x)>count(a)?x:a),m=count(long);
+  add('Sentence length',level(m,12,18),'The longest sentence has '+m+' words'+(m>12?': "'+long+'"':'.'),'Split it into two short sentences.');
+  const end=lines.slice(-2).reverse().find(x=>/\b(book|order|call|tap|click|visit|try|download|follow|message|text|sign up|join|start|get|shop|buy|scan|reply|comment|learn more|find out)\b/i.test(x));
+  add('Next step',end?'pass':'fail',end?'It ends with "'+end+'"':'No clear next step in the last two lines.','End with one action, such as "Order before 6pm".');
+  return rows;
+}
+function verdict(rows){
+  const f=rows.filter(x=>x.result==='fail').length,a=rows.filter(x=>x.result==='almost').length;
+  if(f)return f===1?'One basic to fix':f+' basics to fix';
+  if(rows.some(x=>x.result==='unsure'))return 'Add the script to finish';
+  return a?'Basics are nearly there':'Basics look good';
+}
+function copier(label,text){const b=el('button','',label);b.type='button';b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Copied'}catch{b.textContent="Couldn't copy"}setTimeout(()=>b.textContent=label,1600)};return b}
+function show(m,example){
+  const rows=basics(m),o=$('out');o.replaceChildren();
+  if(example)o.append(el('p','tag','Example for a made-up bakery video. Add yours to replace it.'));
+  o.append(el('h2','big',verdict(rows)),el('p','sum','These are quick rules of thumb. For feedback on the idea itself, ask Claude'+(example?' after the check.':' below.')));
+  const s=el('section'),h=el('h3','','Basic checks');h.append(el('span','',rows.filter(x=>x.result==='pass').length+' of '+rows.length+' good'));s.append(h);
+  for(const c of rows){const row=el('div','row'),d=el('div');row.append(el('div','res '+c.result,LABEL[c.result]),d);d.append(el('b','',c.name),el('p','',c.note));
+    if(c.fix&&(c.result==='almost'||c.result==='fail')){const p=el('p','fix');p.append(el('i','','Try: '),c.fix);d.append(p)}s.append(row)}
+  o.append(s);if(!example)o.append(handoff(m),whatsapp(m,rows));
+}
+const showExample=()=>show(EXAMPLE,true);
+const LINK_MAX=7000;
+function whatsapp(m,rows){
+  const s=el('section','share'),label=el('label','',"Claude's reply (optional)"),box=el('textarea'),a=el('a','wa','Share on WhatsApp'),hint=el('p','hint','You choose who gets it before it sends.');
+  box.id='reply';label.htmlFor='reply';box.placeholder="Paste Claude's reply here to send it with the basic checks.";
+  a.target='_blank';a.rel='noopener';hint.setAttribute('role','status');
+  const basic='*Video check: '+m.name+'*\n'+verdict(rows)+'\n\n'+rows.map(c=>'*'+c.name+':* '+LABEL[c.result]+'. '+c.note+(c.fix&&(c.result==='almost'||c.result==='fail')?'\nTry: '+c.fix:'')).join('\n');
+  // WhatsApp uses single stars for bold and has no headings.
+  const reply=()=>box.value.trim().replace(/^#{1,6}\s+(.+)$/gm,(_,t)=>'**'+t.replace(/\*\*/g,'')+'**').replace(/\*\*(.+?)\*\*/g,'*$1*');
+  const link=t=>'https://wa.me/?text='+encodeURIComponent(t);
+  let long='';
+  const update=()=>{const t=reply(),all=link(basic+(t?"\n\n*Claude's feedback*\n"+t:''));long=all.length>LINK_MAX?t:'';a.href=long?link(basic):all;hint.textContent=long?"This reply is too long to fill in for you. It will be copied, so paste it into the chat after the basic checks.":'You choose who gets it before it sends.'};
+  a.onclick=()=>{if(long)navigator.clipboard.writeText(long).then(()=>hint.textContent="Claude's reply is copied. Paste it into the chat after the basic checks.",()=>hint.textContent="Couldn't copy the reply. Copy it from the box and paste it into the chat.")};
+  box.oninput=update;update();
+  s.append(el('h3','','Share the feedback'),label,box,a,hint);return s;
+}
+function handoff(m){
+  const s=el('section','full'),l=el('ol','steps');s.append(el('h3','','Full feedback from Claude'),el('p','','Works with any Claude account, in the app or a browser.'),l);
+  const step=(t,sub,c)=>{const li=el('li'),d=el('div','',t);d.append(el('small','',sub));li.append(d,c);l.append(li)};
+  const shot=new File([m.image],'video-frames.jpg',{type:'image/jpeg'}),phone=matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[shot]});
+  const save=el('button','','Save picture');save.type='button';
+  save.onclick=async()=>{
+    if(phone)try{await navigator.share({files:[shot]});return}catch(e){if(e?.name==='AbortError')return}
+    const a=el('a'),u=URL.createObjectURL(shot);a.href=u;a.download=shot.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+  };
+  const open=el('a','','Open Claude');open.href='https://claude.ai/new';open.target='_blank';open.rel='noopener';
+  step('Save the picture',m.n+' frames from your video in one image.',save);
+  step('Copy the question','It includes your script.',copier('Copy question',question(m)));
+  step('Send both to Claude','Paste the question and attach the picture.',open);
+  return s;
+}
+function busy(title,text,pct){
+  if(!$('bt')){const b=el('div','busy'),h=el('h2'),bar=el('div','bar'),p=el('p');h.id='bt';p.id='bp';bar.append(el('i'));bar.firstChild.id='bi';b.append(h,bar,p);$('out').replaceChildren(b)}
+  $('bt').textContent=title;$('bp').textContent=text;$('bi').style.width=pct+'%';
+}
+function pick(f){
+  if(!f)return;if(ctl)ctl.abort();
+  if(!f.type.startsWith('video/')&&!/\.(mp4|mov|webm|m4v)$/i.test(f.name)){say('That is not a video. Choose an MP4, MOV or WebM file.');return}
+  say('');if(url)URL.revokeObjectURL(url);file=f;url=URL.createObjectURL(f);report=null;
+  $('vid').src=url;$('fname').textContent=f.name;$('player').hidden=false;$('drop').hidden=true;showExample();sync();hearing=listen(f);
+}
+const until=(v,ev,ms,go)=>new Promise((ok,no)=>{const end=(fn,x)=>{clearTimeout(t);v.removeEventListener(ev,a);v.removeEventListener('error',b);fn(x)},a=()=>end(ok),b=()=>end(no,{code:'video'}),t=setTimeout(b,ms);v.addEventListener(ev,a);v.addEventListener('error',b);go()});
+const PER=12,OPEN=5;
+async function picture(signal){
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';
+  try{
+    await until(v,'loadeddata',30000,()=>{v.src=url;v.load()});
+    if(!isFinite(v.duration))await until(v,'durationchange',15000,()=>{v.currentTime=1e7});
+    const D=v.duration,W=v.videoWidth,H=v.videoHeight;if(!W||!isFinite(D))throw{code:'video'};
+    const open=Math.min(3,D),times=Array.from({length:OPEN},(_,i)=>open*i/OPEN);
+    if(D>3){const n=PER-OPEN;for(let i=0;i<n;i++)times.push(3+(D-3.15)*i/Math.max(1,n-1))}
+    const cols=W>H?3:4,cw=Math.round(1560/cols),ch=Math.round(cw*H/W),out=[];
+    for(let s=0;s<times.length;s+=PER){
+      const part=times.slice(s,s+PER),c=document.createElement('canvas'),x=c.getContext('2d');c.width=cols*cw;c.height=Math.ceil(part.length/cols)*(ch+30);x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+      for(let i=0;i<part.length;i++){
+        if(signal.aborted)throw{code:'cancelled'};
+        const t=Math.max(0,Math.min(part[i],D-.05));if(Math.abs(v.currentTime-t)>.001)await until(v,'seeked',15000,()=>{v.currentTime=t});
+        const px=i%cols*cw,py=Math.floor(i/cols)*(ch+30);x.drawImage(v,px,py+30,cw,ch);x.fillStyle='#000';x.font='bold 22px sans-serif';x.fillText(t.toFixed(1)+'s',px+8,py+23);
+        busy('Looking at your video','Frame '+(s+i+1)+' of '+times.length,(s+i+1)/times.length*100);
+      }
+      out.push(await new Promise(r=>c.toBlob(r,'image/jpeg',.88)));
+    }
+    return{image:out[0],D,W,H,n:times.length};
+  }finally{v.removeAttribute('src');v.load()}
+}
+const question=m=>`Review this short social video before it goes to the team. Judge only the hook and the script.
+
+The attached picture shows ${m.n} frames in time order, each labelled with its second. The video is ${m.D.toFixed(1)} seconds long. If no picture is attached, ask me for it first.
+${m.aud?'Who it is for: '+m.aud+'\n':''}
+Script${m.heard?', written automatically from the sound, with the second each line starts. Words may be misheard, so trust the spelling on screen':''}:
+"""
+${m.lines||'(none given, so use only the on-screen text and say what you cannot judge)'}
+"""
+
+Check the hook (first 3 seconds):
+1. Does the first frame or line stop the scroll?
+2. Is it clear within 3 seconds why to keep watching?
+3. Does it make sense with the sound off?
+4. Can the right viewer tell it is about them?
+
+Check the script:
+5. One main idea?
+6. Problem, answer, payoff, with no dead stretch?
+7. Short, plain, spoken words?
+8. One clear next step at the end?
+
+Reply with a one-line verdict, the single most useful change, then each check as Good, Nearly or Fix this, with the second it happens and an exact replacement line where needed. Finish with three other opening lines under 12 words. Use plain English and never invent facts or prices.`;
+const BAD_VIDEO="This browser can't read that video. Export it as MP4 (H.264) and try again.";
+async function run(){
+  if(ctl){ctl.abort();return}
+  say('');const me=ctl=new AbortController(),old=report,name=file.name;$('vid').pause();sync();
+  $('out').scrollIntoView({block:'nearest'});
+  try{
+    busy('Listening to your video','The first time takes longer.',1);
+    await Promise.race([hearing,new Promise((_,no)=>me.signal.addEventListener('abort',()=>no({code:'cancelled'}),{once:true}))]);
+    const script=$('script').value.trim(),heard=!!auto&&script===auto.trim(),m=await picture(me.signal);
+    if(ctl!==me)return;
+    report={...m,name,script,heard,lines:heard?timed:script,aud:$('aud').value.trim()};show(report);
+  }catch(e){
+    if(ctl!==me)return;
+    if(old)show(old);else showExample();
+    if(e?.code!=='cancelled')say(e?.code==='video'?BAD_VIDEO:"The check didn't finish. Press the button to try again.");
+  }finally{if(ctl===me){ctl=null;sync()}}
+}
+$('file').onchange=e=>{pick(e.target.files[0]);e.target.value=''};
+$('swap').onclick=()=>$('file').click();$('go').onclick=run;
+$('vid').onerror=()=>{if(file)say(BAD_VIDEO)};
+for(const t of ['dragover','drop','dragleave'])addEventListener(t,e=>{e.preventDefault();$('drop').classList.toggle('over',t==='dragover');if(t==='drop')pick(e.dataTransfer.files[0])});
+showExample();sync();
+}
+</script>
+</body>
+</html>
