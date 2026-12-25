@@ -83,17 +83,21 @@ dialog{margin:auto auto 0;width:100%;max-width:none;border-radius:28px 28px 0 0}
 .shots span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .load i{transition:transform var(--d,.5s) cubic-bezier(.2,.7,.3,1)}.steps small{display:block;font-size:15px;color:var(--soft)}
 .sheet textarea,.sheet input{width:100%;background:#f3ebe7;color:var(--ink);font:500 16px/1.45 Onest,sans-serif;border:0;border-radius:18px;padding:14px 16px}.sheet textarea{height:auto;resize:vertical}.sheet input{min-height:50px}
-.sheet label{display:grid;gap:7px;font-weight:650;font-size:16px}.sheet small{font-weight:500;color:#6d5a53;font-size:15px}.sheet ol{gap:14px}.sheet ol li{font-size:16px;align-items:start}.sheet ol li:before{color:var(--ink)}.sheet li .link{display:block}.sheet a{color:inherit}
+.sheet label{display:grid;gap:7px;font-weight:650;font-size:16px}.sheet small{font-weight:500;color:#6d5a53;font-size:15px}.sheet ol{gap:14px}.sheet ol li{font-size:16px;align-items:start}.sheet ol li:before{color:var(--ink)}.sheet li .link{display:block}.sheet a:not(.b){color:inherit}.sheet textarea#notes{field-sizing:content;min-height:200px;max-height:44dvh}.sheet h2:focus{outline:0}
 a.b{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 @media(max-width:820px){.wide .reel{width:min(100%,560px);max-height:41dvh}.wide .hold{height:auto}.mini .wide .hold{height:var(--h)}.mini .tap svg{width:34px;height:34px;padding:9px 8px 9px 11px}.mini .pill{display:none}.mini .reel{width:auto;aspect-ratio:9/16}.mini .toast{bottom:16px}}
 .pill.pp{right:auto;left:12px;width:44px;padding:0;display:grid;place-items:center}.pp svg{width:18px}.pp .pl,.still .pp .pa{display:none}.still .pp .pl{display:block}
 @media(max-width:820px){.mini .pill{display:none}.mini .still .tap svg{opacity:1}}
+.fresh{position:absolute;z-index:3;top:calc(20px + env(safe-area-inset-top));right:24px;min-height:44px;padding:0 18px 0 14px;border-radius:22px;background:#0b0808a8;font-weight:650;font-size:16px;display:flex;align-items:center;gap:8px}.fresh[hidden]{display:none}.fresh svg{width:16px}
+.last{padding:8px 0 48px}.last .b{flex:none}
+@media(max-width:820px){.fresh{top:calc(14px + env(safe-area-inset-top));right:12px;width:74px;padding:10px 0;flex-direction:column;gap:5px;font-size:14px;border-radius:18px}.mini .fresh{display:none}.last .b{width:100%}}
 </style>
 </head>
 <body>
 <canvas id="light" width="18" height="32" aria-hidden="true"></canvas><div class="dim"></div>
 <input type="file" id="file" accept="video/*" aria-label="Choose a reel" tabindex="-1" hidden>
 <div class="top"><b id="topline"></b><button class="b p share" id="topshare" type="button"></button></div>
+<button class="fresh" id="fresh" type="button" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>New reel</button>
 <main class="app solo" id="app">
 <div class="side"><div class="hold"><div class="reel"><video id="vid" muted playsinline preload="auto"></video><button class="tap" id="tap" type="button" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 20 24" fill="#fff" aria-hidden="true"><path d="M1 1l18 11L1 23z"/></svg></button><button class="pill pp" id="pp" type="button" aria-label="Pause"><svg viewBox="0 0 20 20" fill="#fff" aria-hidden="true"><path class="pa" d="M4 2h4v16H4zM12 2h4v16h-4z"/><path class="pl" d="M4 1.5l14 8.5-14 8.5z"/></svg></button><button class="pill" id="pill" type="button">Play sound</button></div></div></div>
 <div id="out"></div>
@@ -485,18 +489,42 @@ function todo(c){
 const TITLE={'Hook':'Fix the hook','Ending':'Fix the ending','First 3 seconds':'Fix the start','Quiet gaps':'Fill the quiet part','Length':'Make it shorter','Fits a phone screen':'Change the video size','Speaking speed':'Fix the pace','Sentence length':'Shorten one sentence'};
 const COUNT=['','One thing','Two things','Three things','Four things','Five things','Six things','Seven things','Eight things'];
 const TYPE=(more='')=>`<textarea id="typed" aria-label="Words in the reel" placeholder="Type the main words people say or see"></textarea><div class="acts"><button class="b p" type="button" data-act="typed" disabled>Check it</button>${more}</div>`;
+// The first words, and what is wrong or right with them.
+function hookSays(hook){
+  const quote=hook.note.match(/^"(.+?)" (?=on screen|is|has|sounds|asks|uses)/),spoken=hook.line||quote?.[1]||'',because=(quote?hook.note.slice(quote[0].length).replace(/^on screen /,'').replace(/^./,x=>'It '+x):hook.note).replace(' Watch the first 2 seconds. Would a busy owner stop?','').replace(PLAIN.trim(),'It could be a line from any advert, though.').replace('You said a busy owner would stop.','You said you\'d stop.').replace('You said a busy owner would not stop.','You said you\'d scroll past.');
+  return{spoken,because};
+}
+// The message for the person who gets the reel: what they need to do, then what the reel says, then what is already checked.
+const SHORT={'First 3 seconds':'start','Quiet gaps':'quiet gaps','Length':'length','Fits a phone screen':'phone size','Speaking speed':'talking speed','Sentence length':'sentence length'};
+function message(m,rows,v){
+  const {fixes,need}=plan(rows),of=n=>rows.find(c=>c.name===n),hook=of('Hook'),end=of('Ending'),{spoken,because}=hookSays(hook),must=fixes.slice(0,need),could=fixes.slice(need),endAt=clock(Math.max(0,m.D-4));
+  const mine=x=>x.replace(/^It has no clear problems\. (?=You said)/,'').replace(/\bYou said you'd/g,"I'd").replace(/\bYou said (.)/g,(_,a)=>'I checked: '+a);
+  const why=c=>c===hook?(spoken?'Now: “'+spoken+'”\n':'')+'Problem: '+mine(because):'Problem: '+mine(c.note);
+  const when=c=>c===hook?' (0:00)':c===end?` (${endAt})`:'';
+  const out=[`*${title(m)||'Reel'}* (${Math.round(m.D)} seconds)`];
+  if(need)out.push(`*${need===1?'1 fix':need+' fixes'} needed before review*`,...must.map((c,i)=>`${i+1}. *${c.name}*${when(c)}\n${why(c)}\nFix: ${todo(c)}`));
+  else if(v.tone==='you'&&end.result==='you')out.push(`*Please check the last screen* (${endAt})\nDoes it name the brand and say what to do next?`);
+  else if(v.tone==='you')out.push('*Would you stop scrolling for this?*\nWatch the first 2 seconds, then reply yes or no.');
+  else out.push('*Ready for your final look*\n'+PERSON);
+  if(!must.includes(hook))out.push(`*Hook* (0:00)\n${spoken?'“'+spoken+'”\n':''}${mine(because)}`);
+  if(!must.includes(end)&&end.result!=='you')out.push(`*Ending* (${endAt})\n${mine(end.note)}`);
+  const rest=could.filter(c=>c!==hook&&c!==end);
+  if(rest.length)out.push('*Could be better*\n'+rest.map(c=>'- '+todo(c)).join('\n'));
+  const fine=rows.filter(c=>c.result==='pass'&&SHORT[c.name]).map(c=>SHORT[c.name]);
+  if(fine.length)out.push('Checked, no problems: '+fine.join(', ')+'.');
+  return out.join('\n\n').replace(/"([^"]*)"/g,'“$1”');
+}
 // What to say first: one line, one reason, one thing to do.
 function answer(m,rows){
-  const v=headline(rows),{fixes,need}=plan(rows),swap=btn('new','Add a new version'),of=n=>rows.find(c=>c.name===n),todoList=fixes.map((c,i)=>(i+1)+'. '+c.name+': '+todo(c)),extra=fixes.slice(need).map(c=>'- '+c.name+': '+todo(c));
-  const tail=extra.length?'\n\nCould be better:\n'+extra.join('\n'):'';
+  const v=headline(rows),{fixes,need}=plan(rows),swap=btn('new','Check another reel'),of=n=>rows.find(c=>c.name===n);
   if(v.score==null){
     const deaf=why==='deaf';
     return{t:'wait',h:deaf?'We couldn\'t hear it':'No talking found',p:deaf?'The sound wouldn\'t open on this device. Type the main words instead.':'Type the main words and you\'ll get a result.',a:TYPE(deaf?btn('again','Try again'):''),raw:true};
   }
-  if(v.tone==='you'&&of('Ending').result==='you')return{t:'call',h:'Is your brand at the end?',p:'We couldn\'t read the words on the last screen. Check for your brand and a next step.',a:btn('endno','No')+btn('endyes','Yes, both','p')+SEND('o'),look:Math.max(0,m.D-3),note:'Please check the last screen. Does it name the brand and say what to do next?'+tail};
-  if(v.tone==='you')return{t:'call',h:'Would you stop for this?',p:'Everything else is ready. Only a person can judge the hook.',a:btn('no','Scroll past')+btn('yes','I\'d stop','p')+SEND('o'),look:0,note:'Everything else is ready. Would you stop for the first 2 seconds?'+tail};
-  if(!need)return{t:'good',h:'Ready for review',p:(m.stops?'You\'d stop for it, and the ending works.':'The hook and ending both work.')+' Send it for a final look.',a:SEND('p')+swap,note:'Ready for review.\n\n'+PERSON+tail};
-  const head=need+(need===1?' fix':' fixes')+' before review.\n\n'+todoList.slice(0,need).join('\n')+tail;
+  if(v.tone==='you'&&of('Ending').result==='you')return{t:'call',h:'Is your brand at the end?',p:'We couldn\'t read the words on the last screen. Check for your brand and a next step.',a:btn('endno','No')+btn('endyes','Yes, both','p')+SEND('o'),look:Math.max(0,m.D-3),note:message(m,rows,v)};
+  if(v.tone==='you')return{t:'call',h:'Would you stop for this?',p:'Everything else is ready. Only a person can judge the hook.',a:btn('no','Scroll past')+btn('yes','I\'d stop','p')+SEND('o'),look:0,note:message(m,rows,v)};
+  if(!need)return{t:'good',h:'Ready for review',p:(m.stops?'You\'d stop for it, and the ending works.':'The hook and ending both work.')+' Send it for a final look.',a:SEND('p')+swap,note:message(m,rows,v)};
+  const head=message(m,rows,v);
   if(need===1)return{t:'bad',h:TITLE[fixes[0].name],p:curly(todo(fixes[0])),a:SEND('p')+swap,note:head};
   const shown=fixes.slice(0,Math.min(need,3));
   return{t:'bad',h:COUNT[need]+' to fix',l:shown.map(c=>curly(todo(c))),p2:need>3?(need-3)+' more below.':'',a:SEND('p')+swap,note:head};
@@ -524,7 +552,7 @@ function details(m,rows){
   const hook=rows.find(c=>c.name==='Hook'),end=rows.find(c=>c.name==='Ending'),rest=rows.filter(c=>c!==hook&&c!==end);
   const [ht,hw]=tagOf(hook),[et,ew]=end.look&&end.result==='you'?['call','Can\'t read it']:tagOf(end),fix=rest.filter(c=>c.result==='fail'||c.result==='almost'),good=rest.filter(c=>c.result==='pass').length;
   const sum=`<span class="${fix.some(c=>c.result==='fail')?'bad':fix.length?'call':'good'}">${fix.length?fix.length+(fix.some(c=>c.result==='fail')?' to fix':' could be better'):good<rest.length?good+' good':'All good'}</span>`;
-  const quote=hook.note.match(/^"(.+?)" (?=on screen|is|has|sounds|asks|uses)/),spoken=hook.line||quote?.[1]||'',because=(quote?hook.note.slice(quote[0].length).replace(/^on screen /,'').replace(/^./,x=>'It '+x):hook.note).replace(' Watch the first 2 seconds. Would a busy owner stop?','').replace(PLAIN.trim(),'It could be a line from any advert, though.').replace('You said a busy owner would stop.','You said you\'d stop.').replace('You said a busy owner would not stop.','You said you\'d scroll past.');
+  const {spoken,because}=hookSays(hook);
   const asks=hook.ask?`<div class="row" data-pick><button class="b o s" type="button" data-act="no" aria-pressed="${m.stops===false}">Scroll past</button><button class="b o s" type="button" data-act="yes" aria-pressed="${m.stops===true}">I'd stop</button></div>`:'';
   const looks=end.look?`<div class="row" data-pick><button class="b o s" type="button" data-act="endno" aria-pressed="${m.ended===false}">Not there</button><button class="b o s" type="button" data-act="endyes" aria-pressed="${m.ended===true}">Both there</button></div>`:'';
   const phone=canSend(m),claude=(text)=>`<div class="row"><button class="b o s" type="button" data-act="claude">${text}</button><small>${phone?'Choose Claude, then send.':'We copy the picture for you. Paste it there, then send.'}</small></div>`;
@@ -533,7 +561,7 @@ function details(m,rows){
   body:`<section class="more" id="hook" data-at="0"><p class="tag">Hook: <span class="${ht}">${hw}</span></p><h2>${spoken?'“'+esc(spoken)+'”':'The first 3 seconds'}</h2><p>${esc(curly(because))}${bad(hook)?`<br><b>Fix:</b> ${esc(curly(todo(hook)))}`:''}</p>${asks}
   <div class="shots">${m.shots.map((x,i)=>`<button type="button" data-t="${x.t}"><img src="${x.src}" alt=""><b>${clock(x.t)}</b><span>${i&&saidAt(m,x.t)===saidAt(m,m.shots[i-1].t)?'':esc(saidAt(m,x.t))}</span></button>`).join('')}</div>${hook.result==='pass'?'':claude('Ask Claude for new hooks')}</section>
   <section class="more" id="ending" data-at="${Math.max(0,m.D-4)}"><p class="tag">Ending: <span class="${et}">${ew}</span></p><div class="end"><button type="button" data-t="${Math.max(0,m.D-4)}" aria-label="Play the ending"><img src="${m.last}" alt=""></button><div class="try"><h2>${endTitle}</h2><p>${esc(curly(end.note))}</p>${bad(end)?`<p><b>Fix:</b> ${esc(curly(todo(end)))}</p>`:''}${looks}</div></div></section>
-  <section class="more" id="rest"><p class="tag">${rest.length} more: ${sum}</p><h2>The whole reel</h2><div class="film" aria-hidden="true">${m.film.map(x=>`<img src="${x}" alt="">`).join('')}<i></i></div>${facts(rest,m)}<div class="row"><button class="b o s" type="button" data-act="edit">Fix words or brands</button><button class="b o s" type="button" data-act="claude">Ask Claude for a full review</button></div></section>`};
+  <section class="more" id="rest"><p class="tag">${rest.length} more: ${sum}</p><h2>The whole reel</h2><div class="film" aria-hidden="true">${m.film.map(x=>`<img src="${x}" alt="">`).join('')}<i></i></div>${facts(rest,m)}<div class="row"><button class="b o s" type="button" data-act="edit">Fix words or brands</button><button class="b o s" type="button" data-act="claude">Ask Claude for a full review</button></div></section><div class="last">${btn('new','Check another reel')}</div>`};
 }
 const STEPS=['Listening','Reading the screen','Checking the hook and ending'];
 let mode='';
@@ -541,7 +569,7 @@ function draw(k,s,x={jump:'',body:''}){
   const was=mode;mode=k;say('');
   document.documentElement.style.setProperty('--t',`var(--${s.t})`);document.documentElement.classList.remove('mini','found');
   $('app').classList.toggle('solo',!file||broken);
-  $('topline').textContent=s.h;$('pill').hidden=why==='silent';$('topshare').hidden=!s.note;$('topshare').innerHTML=ICON+'<span>Share</span>';
+  $('topline').textContent=s.h;$('fresh').hidden=!file||broken||k==='checking';$('pill').hidden=why==='silent';$('topshare').hidden=!s.note;$('topshare').innerHTML=ICON+'<span>Share</span>';
   $('out').innerHTML=`<div class="first"><div class="say"><h1 tabindex="-1">${s.h}</h1>${s.p?`<p>${esc(s.p)}</p>`:''}${s.l?`<ol>${s.l.map(i=>`<li>${esc(i)}</li>`).join('')}</ol>`:''}${s.p2?`<p>${s.p2}</p>`:''}${s.b||''}${s.raw?s.a:`<div class="acts">${s.a}</div>`}</div>${x.jump}</div>${x.body}`;
   document.documentElement.classList.toggle('has',!!x.jump);
   if($('typed'))$('typed').oninput=()=>{$('out').querySelector('[data-act=typed]').disabled=!$('typed').value.trim()};
@@ -550,7 +578,7 @@ function draw(k,s,x={jump:'',body:''}){
 }
 // Draws what the page is waiting for when there is no result to show.
 function sync(){
-  if(!file)draw('start',{t:'wait',h:small()?'Add your reel':'Drop your reel',p:'It stays on your device.',a:btn('new','Choose a reel','p')});
+  if(!file)draw('start',{t:'wait',h:small()?'Add your reel':'Drop your reel',p:'One reel at a time. It stays on your device.',a:btn('new','Choose a reel','p')});
   else if(broken)draw('broken',{t:'bad',h:'This reel won\'t open',p:BAD_VIDEO,a:btn('new','Choose a reel','p')});
   else if(reading||ctl)draw('checking',{t:'wait',h:'Watching your reel',b:`<div class="load" role="progressbar" aria-label="Check progress"><i></i></div><ul class="steps">${STEPS.map((x,i)=>`<li>${x}${i?'':'<small id="bp"></small>'}</li>`).join('')}</ul>`,a:btn('stop','Stop')});
   else if(report)show(report);
@@ -580,22 +608,24 @@ function busy(i,pct=0,secs=.5,text=''){
 }
 const LINK_MAX=7000;
 const canSend=m=>matchMedia('(pointer:coarse)').matches&&!!navigator.canShare?.({files:[new File([m.image],'video-frames.jpg',{type:'image/jpeg'})]});
+// WhatsApp uses single stars for bold and has no headings.
+const chat=t=>t.replace(/^#{1,6}\s+(.+)$/gm,(_,x)=>'**'+x.replace(/\*\*/g,'')+'**').replace(/\*\*(.+?)\*\*/g,'*$1*');
 function share(){
   const m=report;if(!m?.note)return;
-  const g=$('share'),both=matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]}),name=title(m);
-  g.innerHTML=`<div class="sheet"><h2 id="sh">Share the review</h2><textarea id="notes" rows="8" aria-label="Review notes"></textarea><p class="oops" role="status" hidden></p>${both?'<button class="b dk" type="button" data-k="both">Send reel and notes</button>':''}<div class="two"><a class="b ${both?'lt':'dk'}" data-k="wa" target="_blank" rel="noopener">WhatsApp</a><button class="b lt" type="button" data-k="copy">Copy</button></div>${navigator.clipboard?.readText?'<button class="link" type="button" data-k="paste">Add Claude\'s reply</button>':''}<button class="x" type="button">Close</button></div>`;
+  const g=$('share'),both=matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]});
+  g.innerHTML=`<div class="sheet"><h2 id="sh" tabindex="-1" autofocus>${/fix(es)? needed/.test(m.note)?'Send the fixes':'Send for review'}</h2>${both?'':'<p>This sends the notes. Attach the reel in the chat.</p>'}<textarea id="notes" rows="8" aria-label="Review notes"></textarea><p class="oops" role="status" hidden></p>${both?'<button class="b dk" type="button" data-k="both">Send reel and notes</button>':''}<div class="two"><a class="b ${both?'lt':'dk'}" data-k="wa" target="_blank" rel="noopener">WhatsApp</a><button class="b lt" type="button" data-k="copy">Copy</button></div>${m.asked?'<button class="link" type="button" data-k="paste">Add Claude\'s reply</button>':''}<button class="x" type="button">Close</button></div>`;
   const box=$('notes'),at=k=>g.querySelector(`[data-k=${k}]`),o=g.querySelector('.oops'),tell=(t,ok)=>{o.hidden=!t;o.textContent=t;o.style.color=ok?'#2c5d00':''};
-  const link=t=>'https://wa.me/?text='+encodeURIComponent(t),base=(name?name+'\n':'')+m.note;
+  const link=t=>'https://wa.me/?text='+encodeURIComponent(t),base=m.note;
   box.value=m.shared||base;
   const set=()=>{m.shared=box.value===base?'':box.value;const u=link(box.value);at('wa').href=u.length>LINK_MAX?link(base):u;at('wa').dataset.long=u.length>LINK_MAX?'1':''};
   box.oninput=set;set();
+  box.onpaste=e=>{const t=e.clipboardData?.getData('text')||'',x=chat(t);if(x===t)return;e.preventDefault();box.setRangeText(x,box.selectionStart,box.selectionEnd,'end');set()};
   at('wa').onclick=()=>{if(at('wa').dataset.long)navigator.clipboard?.writeText(box.value).then(()=>tell('Too long to fill in. It\'s copied, so paste it in the chat.',1),()=>tell('Too long to fill in. Select the text above instead.'))};
   at('copy').onclick=async()=>{try{await navigator.clipboard.writeText(box.value);tell('Copied. Paste it anywhere.',1)}catch{box.focus();box.select();tell('Copy didn\'t work here. Select the text above instead.')}};
-  if(at('paste'))at('paste').onclick=()=>navigator.clipboard.readText().then(t=>{
+  if(at('paste'))at('paste').onclick=()=>(navigator.clipboard?.readText?.()??Promise.reject()).then(t=>{
     if(!t.trim())return tell('Copy Claude\'s reply first.');
-    // WhatsApp uses single stars for bold and has no headings.
-    box.value+='\n\nClaude\'s feedback:\n'+t.trim().replace(/^#{1,6}\s+(.+)$/gm,(_,x)=>'**'+x.replace(/\*\*/g,'')+'**').replace(/\*\*(.+?)\*\*/g,'*$1*');set();box.scrollTop=box.scrollHeight;tell('Added.',1)
-  },()=>{box.focus();tell('Paste it into the box above instead.')});
+    box.value+='\n\nClaude\'s feedback:\n'+chat(t.trim());set();box.scrollTop=box.scrollHeight;tell('Added.',1)
+  },()=>{if(!/Claude's feedback:\n$/.test(box.value))box.value+='\n\nClaude\'s feedback:\n';box.focus();box.setSelectionRange(box.value.length,box.value.length);box.scrollTop=box.scrollHeight;tell('Now paste it in the box.',1)});
   if(both)at('both').onclick=async()=>{
     const copied=navigator.clipboard?.writeText(box.value).then(()=>true,()=>false);
     try{await navigator.share({files:[file],text:box.value});if(await copied)tell('If the notes are missing, paste them. They\'re copied.',1)}catch(e){if(e?.name!=='AbortError')tell('Sharing didn\'t work here. Copy the text instead.')}
@@ -606,7 +636,7 @@ const PROMPT_MAX=7000;
 const claudeLink=q=>{const u='https://claude.ai/new?q='+encodeURIComponent(q);return u.length>PROMPT_MAX?'':u};
 // Opens Claude with the question filled in and the frames ready to paste. Shows the steps when a browser blocks that.
 async function askClaude(){
-  const m=report,q=question(m),shot=new File([m.image],'video-frames.jpg',{type:'image/jpeg'}),wide=claudeLink(q);
+  const m=report;m.asked=true;const q=question(m),shot=new File([m.image],'video-frames.jpg',{type:'image/jpeg'}),wide=claudeLink(q);
   const save=()=>{const a=el('a'),u=URL.createObjectURL(shot);a.href=u;a.download=shot.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)};
   const steps=why=>{
     const g=$('ask'),phone=canSend(m);
@@ -808,7 +838,7 @@ $('out').addEventListener('click',e=>{
   else if(d.t)jumpTo(+d.t);
   else if(d.go){if(small())document.documentElement.classList.add('mini');$(d.go).scrollIntoView({behavior:calm()?'auto':'smooth'})}
 });
-$('topshare').onclick=share;
+$('topshare').onclick=share;$('fresh').onclick=ACTS.new;
 $('go').onclick=()=>{
   const now=$('names').value;try{localStorage.setItem('names',now)}catch{}
   if(raw&&$('script').value===auto&&now!==kept4?.[1])write();
@@ -829,7 +859,7 @@ addEventListener('scroll',()=>{
   const f=$('out').querySelector('.jump'),on=document.documentElement.classList;if(scrollY>40)on.add('found');
   if(f)on.toggle('mini',small()&&scrollY>(f.getBoundingClientRect().top+scrollY)*.45);
 },{passive:true});
-for(const t of ['dragover','drop','dragleave'])addEventListener(t,e=>{if(!e.dataTransfer?.types.includes('Files'))return;e.preventDefault();document.documentElement.classList.toggle('over',t==='dragover');if(t==='drop')pick(e.dataTransfer.files[0])});
+for(const t of ['dragover','drop','dragleave'])addEventListener(t,e=>{if(!e.dataTransfer?.types.includes('Files'))return;e.preventDefault();document.documentElement.classList.toggle('over',t==='dragover');if(t==='drop'){if(e.dataTransfer.files.length>1)say('One reel at a time. Drop just one.');else pick(e.dataTransfer.files[0])}});
 // The light behind the page comes from the reel. Before there is one, slow warm colours stand in.
 {
   const c=$('light').getContext('2d'),v=$('vid'),COLOURS=['#ff6a3d','#d81e5b','#ffb000','#6b1fb1'];
