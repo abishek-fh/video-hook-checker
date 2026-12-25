@@ -56,9 +56,13 @@ ol button{flex:none;font-size:14px;border-color:var(--line)}
 .steps a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}.full p{margin-top:12px;max-width:62ch}
 @media(max-width:640px){.steps li{flex-wrap:wrap}.steps div{flex:1 1 100%}.steps :is(button,a){width:100%}}
 .share label{display:block;font-weight:600;margin:16px 0 6px}.share textarea{color:var(--ink);background:var(--bg);border-color:var(--soft)}.share textarea::placeholder{color:var(--soft)}.share textarea:focus-visible{outline-color:var(--ink)}
-.wa{display:flex;align-items:center;justify-content:center;width:fit-content;min-height:48px;margin-top:14px;padding:0 22px;font-weight:600;border-radius:10px;background:var(--lime);color:var(--dark);text-decoration:none}.wa:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-.share .hint{font-size:15px;color:var(--soft);margin-top:10px}
-@media(max-width:640px){.wa{width:100%}}
+.float{position:fixed;z-index:5;right:clamp(16px,4vw,56px);bottom:calc(16px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:10px;max-width:440px;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--bg);box-shadow:0 6px 24px #0004}
+.float>:is(a,button){flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;font:600 16px Inter,system-ui,sans-serif;white-space:nowrap;border-radius:10px}
+.float .wa{border:1px solid var(--lime);background:var(--lime);color:var(--dark);text-decoration:none}.float .wa:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.float .hint{flex:1 1 100%;margin:0 4px;font-size:15px;color:var(--ink)}
+.out:has(.float){padding-bottom:120px}
+@media(max-width:640px){.float{left:0;right:0;bottom:0;max-width:none;padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:0}.float>:is(a,button){padding:0 10px}.out:has(.float){padding-bottom:180px}}
+@media(max-width:360px){.float{gap:8px}.float>:is(a,button){padding:0 5px;font-size:15px}}
 </style>
 </head>
 <body>
@@ -224,9 +228,9 @@ function show(m,example){
 const showExample=()=>show(EXAMPLE,true);
 const LINK_MAX=7000;
 function whatsapp(m,rows){
-  const s=el('section','share'),label=el('label','',"Claude's reply (optional)"),box=el('textarea'),a=el('a','wa','Share on WhatsApp'),hint=el('p','hint','You choose who gets it before it sends.');
+  const s=el('section','share'),label=el('label','',"Claude's reply (optional)"),box=el('textarea'),bar=el('div','float'),a=el('a','wa','Share on WhatsApp'),copy=el('button','','Copy feedback'),hint=el('p','hint');
   box.id='reply';label.htmlFor='reply';box.placeholder="Paste Claude's reply here to send it with the basic checks.";
-  a.target='_blank';a.rel='noopener';hint.setAttribute('role','status');
+  a.target='_blank';a.rel='noopener';copy.type='button';hint.setAttribute('role','status');
   const fixes=rows.filter(c=>c.result==='almost'||c.result==='fail'),names=r=>rows.filter(c=>c.result===r).map(c=>c.name).join(', ');
   const basic=['*Video check: '+m.name+'*\n'+verdict(rows),
     fixes.length&&'*What to fix*\n\n'+fixes.map((c,i)=>(i+1)+'. *'+c.name+'*\n'+c.note+'\n*Fix:* '+c.fix).join('\n\n'),
@@ -235,11 +239,13 @@ function whatsapp(m,rows){
   // WhatsApp uses single stars for bold and has no headings.
   const reply=()=>box.value.trim().replace(/^#{1,6}\s+(.+)$/gm,(_,t)=>'**'+t.replace(/\*\*/g,'')+'**').replace(/\*\*(.+?)\*\*/g,'*$1*');
   const link=t=>'https://wa.me/?text='+encodeURIComponent(t);
-  let long='';
-  const update=()=>{const t=reply(),all=link(basic+(t?"\n\n*Claude's feedback*\n"+t:''));long=all.length>LINK_MAX?t:'';a.href=long?link(basic):all;hint.textContent=long?"This reply is too long to fill in for you. It will be copied, so paste it into the chat after the basic checks.":'You choose who gets it before it sends.'};
-  a.onclick=()=>{if(long)navigator.clipboard.writeText(long).then(()=>hint.textContent="Claude's reply is copied. Paste it into the chat after the basic checks.",()=>hint.textContent="Couldn't copy the reply. Copy it from the box and paste it into the chat.")};
-  box.oninput=update;update();
-  s.append(el('h3','','Share the feedback'),label,box,a,hint);return s;
+  const full=()=>{const t=reply();return basic+(t?"\n\n*Claude's feedback*\n"+t:'')},tell=t=>{hint.textContent=t;hint.hidden=!t};
+  let long='',timer;
+  const update=()=>{const all=link(full());long=all.length>LINK_MAX?reply():'';a.href=long?link(basic):all;tell(long?"Claude's reply is too long to fill in. It will be copied, so paste it after the basic checks.":'')};
+  a.onclick=()=>{if(long)navigator.clipboard.writeText(long).then(()=>tell("Claude's reply is copied. Paste it into the chat after the basic checks."),()=>tell("Couldn't copy the reply. Copy it from the box and paste it into the chat."))};
+  copy.onclick=()=>navigator.clipboard.writeText(full()).then(()=>{copy.textContent='Copied';clearTimeout(timer);timer=setTimeout(()=>copy.textContent='Copy feedback',2000)},()=>tell("Couldn't copy on this device. Use Share on WhatsApp instead."));
+  box.oninput=update;update();bar.append(hint,a,copy);
+  s.append(el('h3','',"Add Claude's reply"),label,box,bar);return s;
 }
 function handoff(m){
   const s=el('section','full'),l=el('ol','steps');s.append(el('h3','','Full feedback from Claude'),el('p','','Works with any Claude account, in the app or a browser.'),l);
