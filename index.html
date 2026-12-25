@@ -43,7 +43,7 @@ section{margin-top:30px}section h3{font-size:24px;display:flex;justify-content:s
 section h3 span{font:500 15px Inter,sans-serif;color:var(--soft)}
 .row{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 14px;padding:14px 0;border-bottom:1px solid var(--line)}
 .res{font-weight:600}.pass{color:var(--ok)}.almost{color:var(--mid)}.fail{color:var(--bad)}.unsure{color:var(--soft)}
-.row b{font-weight:600}.row p{margin-top:2px}.row .fix{margin-top:6px}.row .fix i{font-style:normal;font-weight:600}
+.times{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.times button{font-size:15px;padding:0 14px}.row b{font-weight:600}.row p{margin-top:2px}.row .fix{margin-top:6px}.row .fix i{font-style:normal;font-weight:600}
 .at{min-height:32px;padding:0 10px;font-size:14px;margin-inline-start:8px;border-color:var(--line)}
 span.at{color:var(--soft);padding:0}
 ol{margin:0;padding:0;list-style:none}ol li{padding:14px 0;border-bottom:1px solid var(--line);font:500 19px/1.35 Outfit,sans-serif;display:flex;gap:12px;align-items:center;justify-content:space-between}
@@ -307,11 +307,13 @@ function basics({D,W,H,script,talk,moves}){
   if(talk||moves!=null)add('First 3 seconds',late&&(still||talk.onset>3)?'fail':late||still?'almost':'pass',
     [talk?(late?'The first words come at about '+talk.onset.toFixed(1)+' seconds.':'The talking starts early.'):'',moves==null?'':still?'The picture hardly moves.':'The picture moves.'].filter(Boolean).join(' '),
     [late?'Cut the start so the first words land in the first second.':'',still?'Open on movement or a change of shot.':''].filter(Boolean).join(' '));
+  if(late)rows.at(-1).times=[{from:0,to:talk.onset}];
   if(!lines.length)add('Next step','unsure','There is no script to check.');
   else{const end=lines.slice(-2).reverse().find(x=>NEXT.test(x)||RUN_ON.test(x));add('Next step',end?'pass':'fail',end?'It ends with "'+end+'"':'Nothing in the last two lines tells people what to do.','End with one action, such as "Order before 6pm".'+(talk?' If a word was misheard, correct it in the script.':''))}
   if(talk){
-    const g=[...talk.gaps].sort((a,b)=>(b.to-b.from)-(a.to-a.from))[0],more=talk.gaps.length-1;
-    add('Quiet gaps',!g?'pass':g.still||g.to-g.from-g.words/2.5>=6?'fail':'almost',!g?'No long gaps in the talking.':(g.words?'Only '+g.words+(g.words===1?' word':' words'):'Nothing said')+' from '+span(g)+(g.still?', and the picture hardly moves.':'.')+(more?' '+more+' more like this.':''),'Trim that part, or fill it with a line or a new shot.');
+    const [g,...rest]=[...talk.gaps].sort((a,b)=>(b.to-b.from)-(a.to-a.from)),more=rest.slice(0,3).sort((a,b)=>a.from-b.from);
+    add('Quiet gaps',!g?'pass':g.still||g.to-g.from-g.words/2.5>=6?'fail':'almost',!g?'No long gaps in the talking.':(g.words?'Only '+g.words+(g.words===1?' word':' words'):'Nothing said')+' from '+span(g)+(g.still?', and the picture hardly moves.':'.')+(more.length?' Also '+more.map(span).join(', ')+'.':''),'Trim that part, or fill it with a line or a new shot.');
+    if(g)rows.at(-1).times=[g,...more];
   }
   add('Length',level(D,30,60),'The video is '+secs+' seconds long.','Cut about '+Math.max(1,secs-30)+(secs-30>1?' seconds':' second')+' to get it down to 30.');
   add('Fits a phone screen',ratio<=.6?'pass':ratio<1?'almost':'fail','The video is '+W+' by '+H+'.','Export it as 1080 by 1920.');
@@ -344,6 +346,24 @@ function plan(rows){
   let need=0;while(need<fixes.length&&after(need).tone!=='pass')need++;
   return{fixes,need,score:after(need).score};
 }
+// Says what stands between the video and approval, so a high score with one blocker still makes sense.
+function headline(rows){
+  const v=decision(rows),{fixes,need}=plan(rows);
+  if(v.score==null||!need)return{...v,sum:verdict(rows)+'.'};
+  const list=fixes.slice(0,need).map(c=>c.name==='Fits a phone screen'?'video size':c.name.toLowerCase()),more=fixes.length-need;
+  return{...v,label:need+(need===1?' fix needed':' fixes needed'),
+    sum:'Not approved yet. Fix the '+(need===1?list[0]:list.slice(0,-1).join(', ')+' and '+list.at(-1))+' to get it approved.'+(more?' '+more+' more could be better.':'')};
+}
+// Plays one part of the video, so a problem can be seen without hunting for it.
+let part=null;
+function play({from,to}){
+  const v=$('vid'),at=Math.max(0,from-1),box=v.getBoundingClientRect();
+  part={at,to:to+1};v.currentTime=at;v.play().catch(()=>{});
+  if(box.top<0||box.bottom>innerHeight)v.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+}
+$('vid').addEventListener('timeupdate',()=>{if(part&&$('vid').currentTime>=part.to){part=null;$('vid').pause()}});
+$('vid').addEventListener('emptied',()=>{part=null});
+$('vid').addEventListener('seeking',()=>{if(part&&Math.abs($('vid').currentTime-part.at)>.5)part=null});
 // Phones give videos random names, so those are described by their opening line instead.
 function title(m){
   const name=m.name.replace(/\.[a-z0-9]{2,4}$/i,''),first=(m.script.match(/[^.!?\n]+/)||[''])[0].trim().replace(/,$/,'');
@@ -353,12 +373,14 @@ function title(m){
 function show(m,example){
   const rows=basics(m),o=$('out');o.replaceChildren();
   if(example)o.append(el('p','tag','Example for a made-up bakery video. Add yours to replace it.'));
-  const v=decision(rows),top=el('div','head');top.append(el('h2',v.tone,v.label));
+  const v=headline(rows),top=el('div','head');top.append(el('h2',v.tone,v.label));
   if(v.score!=null){const n=el('p','score',v.score);n.append(el('small','','/10'));n.setAttribute('aria-label','Score: '+v.score+' out of 10');n.setAttribute('role','img');top.append(n)}
-  o.append(top,el('p','sum',verdict(rows)+'. '+(v.score==null?'':'Approval needs '+PASS_MARK+' or more and nothing marked "Fix this".')),el('p','tag rule','These are quick rules of thumb. For feedback on the idea itself, ask Claude'+(example?' after the check.':' below.')));
+  o.append(top,el('p','sum',v.sum),el('p','tag rule','These are quick rules of thumb. For feedback on the idea itself, ask Claude'+(example?' after the check.':' below.')));
   const s=el('section'),h=el('h3','','Basic checks');h.append(el('span','',rows.filter(x=>x.result==='pass').length+' of '+rows.length+' good'));s.append(h);
   for(const c of rows){const row=el('div','row'),d=el('div');row.append(el('div','res '+c.result,LABEL[c.result]),d);d.append(el('b','',c.name),el('p','',c.note));
-    if(c.fix&&(c.result==='almost'||c.result==='fail')){const p=el('p','fix');p.append(el('i','','Try: '),c.fix);d.append(p)}s.append(row)}
+    if(c.fix&&(c.result==='almost'||c.result==='fail')){const p=el('p','fix');p.append(el('i','','Try: '),c.fix);d.append(p)}
+    if(c.times&&!example){const t=el('div','times');for(const x of c.times){const b=el('button','','Play '+span(x));b.type='button';b.onclick=()=>play(x);t.append(b)}d.append(t)}
+    s.append(row)}
   o.append(s);if(!example)o.append(handoff(m),whatsapp(m,rows));
 }
 const showExample=()=>show(EXAMPLE,true);
@@ -369,9 +391,9 @@ function whatsapp(m,rows){
   const paste=el('button','paste','Paste reply');paste.type='button';paste.hidden=!navigator.clipboard?.readText;
   paste.onclick=()=>navigator.clipboard.readText().then(t=>{if(t.trim()){box.value=t.trim();update()}else tell("Copy Claude's reply first.")},()=>{box.focus();tell('Press and hold in the box, then paste.')});
   a.target='_blank';a.rel='noopener';copy.type='button';hint.setAttribute('role','status');
-  const v=decision(rows),{fixes,need,score}=plan(rows),names=r=>rows.filter(c=>c.result===r).map(c=>c.name.toLowerCase()).join(', ');
+  const v=headline(rows),{fixes,need,score}=plan(rows),names=r=>rows.filter(c=>c.result===r).map(c=>c.name.toLowerCase()).join(', ');
   const todo=v.score==null?'Add the script to get a score.':!fixes.length?'All '+rows.length+' basic checks are good.':!need?'Good to go. '+(fixes.length===1?'One small change':'Small changes')+' would make it 10/10.':
-    (need===1?'Fix number 1':need===fixes.length?(need===2?'Fix both':'Fix all '+need):'Fix numbers 1 to '+need)+' below to get it approved at '+score+'/10.';
+    (need===1?'Fix number 1':need===fixes.length?(need===2?'Fix both':'Fix all '+need):need===2?'Fix numbers 1 and 2':'Fix numbers 1 to '+need)+' below to get it approved at '+score+'/10.';
   const basic=['*Video check: '+v.label+(v.score==null?'':', '+v.score+'/10')+'*\n'+(title(m)?title(m)+'\n':'')+'\n'+todo,
     names('pass')&&'*Already good:* '+names('pass'),
     fixes.length&&'*'+(need||v.score==null?'What to fix':'Could be better')+'*\n\n'+fixes.map((c,i)=>(i+1)+'. *'+c.name+'*\n'+c.note+'\n*Fix:* '+c.fix).join('\n\n'),
