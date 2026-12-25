@@ -26,3 +26,11 @@ These compare the opening line with lines marked weak or strong, on the device. 
 | Part | Licence |
 | --- | --- |
 | [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) language model, converted to ONNX by [Xenova](https://huggingface.co/Xenova/all-MiniLM-L6-v2) (`model/`) | [Apache 2.0](licenses/minilm.txt) |
+
+## Brand look, in `look/`
+
+These check the logo, colours and font on the last screen, on the device. The logo shapes belong to their brands. A last screen in clearly wrong colours turns the ending to "Nearly". The logo and font are suggestions only.
+
+| Part | Licence |
+| --- | --- |
+| [Lato](https://www.latofonts.com/) Regular, Bold and Black (`lato-*.ttf`) | [SIL Open Font License 1.1](licenses/lato.txt) |

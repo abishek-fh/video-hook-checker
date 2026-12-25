@@ -151,6 +151,7 @@ html:not(.mini) .ask.rail:not(.solo,.wide) .pill{--b:calc(248px + env(safe-area-
 html:not(.mini) .ask.rail:not(.solo,.wide) .pill{--b:calc(328px + env(safe-area-inset-bottom))}}
 @media(max-width:360px){html:not(.mini) .ask.rail:not(.solo,.wide) .pill{--b:calc(350px + env(safe-area-inset-bottom))}}
 @media(max-width:820px){.b.add{align-items:center;justify-content:center;gap:8px}.say>.b.add{justify-self:end;padding:0 22px}.app:not(.rail) .b.add svg{display:block;width:18px;height:18px}}
+#rest h3{margin:22px 0 8px;font-size:15px;font-weight:650;display:flex;align-items:baseline;gap:8px}#rest h3 small{font-weight:400;opacity:.7;font-size:13px}
 </style>
 </head>
 <body>
@@ -406,7 +407,7 @@ const PLAIN='Look twice: it reads like a line any advert could use. ';
 // A hook is clear when it has a reason to stop and the meaning model says it is not a line any advert could use. The rest are doubtful,
 // and so is a hook the model could not read.
 // Simple measured rules. They do not judge whether the idea is good.
-function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null,stops=null,plain=null}){
+function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null,look=null,stops=null,plain=null}){
   const lines=(script.match(/[^.!?\n]+[.!?]*/g)||[]).map(x=>x.trim()).filter(x=>/[a-z0-9]/i.test(x)),count=words;
   const rows=[],add=(name,result,note,fix='')=>rows.push({name,result,note,fix}),level=(v,good,ok)=>v<=good?'pass':v<=ok?'almost':'fail';
   const YOU='Watch the first 2 seconds. Would a busy owner stop?';
@@ -452,7 +453,7 @@ function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null,stops=nul
     const last=lines.at(-1)||'',acts=x=>x&&(NEXT.test(x)||RUN_ON.test(x)),tail=lines.slice(-3).join(' ');
     // A short sign-off, such as the brand name, may follow the next step.
     const said=acts(last)?last:count(last)<=4&&acts(lines.at(-2))?lines.at(-2):'',spoken=PROPER.test(said),end=said||shown.end||shown.weak,proper=said?spoken:!!shown.end;
-    const heard=brands.find(x=>named(tail,x)),brand=heard||shown.brand;
+    const heard=brands.find(x=>named(tail,x)),brand=heard||shown.brand||brands.find(x=>look?.logo&&joined(x)===joined(look.logo));
     const notes=[end?(proper?(spoken?'The next step is "':'The next step on screen is "')+end+'"'+(/[.!?]$/.test(end)?'':'.'):'"'+end+'" is a weak next step.'):seen?'Nothing said or shown at the end tells people what to do.':'The last line does not tell people what to do.',
       brand?(heard?'It names '+brand+'.':brand+' is shown on screen.'):brands.length?'It does not name your brand.':'No brand name is set, so that part was not checked.'];
     const eg=brand||brands[0],fixes=[!proper&&'End with one clear action, such as "'+(eg?'Contact '+eg+' to book':'Contact us to book')+'".',
@@ -540,6 +541,9 @@ function rated(m){
     if(m.ended)Object.assign(e,{result:'pass',note:'You said the brand and a next step are on screen.',fix:''});
     else if(m.ended==null)Object.assign(e,{result:'you',note:'The words on the last screen could not be read.'});
   }
+  // The wrong colours hold back an ending that is fine otherwise. On any other ending they are one more thing to do.
+  const tint=offBrand(m.look);
+  if(tint){e.tint=tint.fix;e.off=tint.note;e.only=e.result==='pass';e.note+=' '+tint.note;if(e.only)Object.assign(e,{result:'almost',fix:tint.fix})}
   return rows;
 }
 const first=x=>(x.match(/^.*?[.!?]["”]?(?=\s|$)/)||[x])[0];
@@ -548,7 +552,7 @@ function todo(c){
   if(c.name==='Quiet gaps')return 'Trim the quiet part from '+span(c.times[0])+', or fill it.';
   if(c.name==='Sentence length')return 'Split your longest sentence into two.';
   if(c.name==='Hook'){const own=c.fix.match(/^(?:Skip the greeting\. )?You could start with this line from your script: (.+)$/);return own?'Start with this line instead: '+own[1]:c.fix.replace(/Open on the viewer's problem, a question or a surprise\./,OWNER)}
-  if(c.name==='Ending')return first(c.fix).replace(', and check it is in the Brand names box','').replace(' in the Brand names box, then check again','');
+  if(c.name==='Ending')return first(c.fix).replace(', and check it is in the Brand names box','').replace(' in the Brand names box, then check again','')+(c.tint&&!c.only?' '+c.tint:'');
   return c.fix;
 }
 const TITLE={'Hook':'Fix the hook','Ending':'Fix the ending','First 3 seconds':'Fix the start','Quiet gaps':'Fill the quiet part','Length':'Make it shorter','Fits a phone screen':'Change the video size','Speaking speed':'Fix the pace','Sentence length':'Shorten one sentence'};
@@ -564,7 +568,7 @@ const SHORT={'First 3 seconds':'start','Quiet gaps':'quiet gaps','Length':'lengt
 function message(m,rows,v){
   const {fixes,need}=plan(rows),of=n=>rows.find(c=>c.name===n),hook=of('Hook'),end=of('Ending'),{spoken,because}=hookSays(hook),must=fixes.slice(0,need),could=fixes.slice(need),endAt=clock(Math.max(0,m.D-4));
   const mine=x=>x.replace(/^It has no clear problems\. (?=You said)/,'').replace(/\bYou said you'd/g,"I'd").replace(/\bYou said (.)/g,(_,a)=>'I checked: '+a);
-  const why=c=>c===hook?(spoken?'Now: “'+spoken+'”\n':'')+'Problem: '+mine(because):'Problem: '+mine(c.note);
+  const why=c=>c===hook?(spoken?'Now: “'+spoken+'”\n':'')+'Problem: '+mine(because):'Problem: '+mine(c.only?c.off:c.note);
   const when=c=>c===hook?' (0:00)':c===end?` (${endAt})`:'';
   const out=[`*${title(m)||'Reel'}* (${Math.round(m.D)} seconds)`];
   if(need)out.push(`*${need===1?'1 fix':need+' fixes'} needed before review*`,...must.map((c,i)=>`${i+1}. *${c.name}*${when(c)}\n${why(c)}\nFix: ${todo(c)}`));
@@ -574,7 +578,8 @@ function message(m,rows,v){
   if(!must.includes(hook))out.push(`*Hook* (0:00)\n${spoken?'“'+spoken+'”\n':''}${mine(because)}`);
   if(!must.includes(end)&&end.result!=='you')out.push(`*Ending* (${endAt})\n${mine(end.note)}`);
   const rest=could.filter(c=>c!==hook&&c!==end);
-  if(rest.length)out.push('*Could be better*\n'+rest.map(c=>'- '+todo(c)).join('\n'));
+  const look=lookRows(m).filter(c=>c.short).map(c=>c.short),nice=[...rest.map(todo),...look.length?['Brand look: '+look.join('; ')+'.']:[]];
+  if(nice.length)out.push('*Could be better*\n'+nice.map(x=>'- '+x).join('\n'));
   const fine=rows.filter(c=>c.result==='pass'&&SHORT[c.name]).map(c=>SHORT[c.name]);
   if(fine.length)out.push('Checked, no problems: '+fine.join(', ')+'.');
   return out.join('\n\n').replace(/"([^"]*)"/g,'“$1”');
@@ -600,12 +605,12 @@ const TAG={pass:['good','Good'],almost:['call','Nearly'],fail:['bad','Fix this']
 const tagOf=c=>c.clear?['good','Clear']:c.ask&&c.result==='almost'?['bad','Weak']:TAG[c.result];
 const FACT={
   'First 3 seconds':['Starts',(c,m)=>m.talk?'Straight away':'With movement'],'Quiet gaps':['Quiet gaps',()=>'None'],'Length':['Length',(c,m)=>Math.round(m.D)+' seconds'],
-  'Fits a phone screen':['Phone screen',()=>'Fills it'],'Speaking speed':['Talking speed',c=>c.note.replace(/^About /,'').replace(/\.$/,'')],'Sentence length':['Longest sentence',c=>(c.note.match(/\d+ words/)||[''])[0]]};
+  'Fits a phone screen':['Phone screen',()=>'Fills it'],'Logo':['Logo',c=>c.note],'Colours':['Colours',c=>c.note],'Font':['Font',c=>c.note],'Speaking speed':['Talking speed',c=>c.note.replace(/^About /,'').replace(/\.$/,'')],'Sentence length':['Longest sentence',c=>(c.note.match(/\d+ words/)||[''])[0]]};
 function facts(rows,m){
   return`<dl class="facts">${rows.map(c=>{
     const [label,good]=FACT[c.name],[tone]=TAG[c.result],bad=c.result==='almost'||c.result==='fail';
     const plays=(c.times||[]).map(x=>`<button class="link" type="button" data-from="${x.from}" data-to="${x.to}">Play ${span(x)}</button>`).join('');
-    return`<div><dt>${label}</dt><dd class="${bad?tone:c.result==='unsure'?'wait':''}">${esc(curly(bad?c.note:c.result==='unsure'?'Needs the words':good(c,m)))}${bad?`<p>${esc(curly(todo(c)))}</p>${plays}`:''}</dd></div>`}).join('')}</dl>`;
+    return`<div><dt>${label}</dt><dd class="${bad?tone:c.result==='unsure'?'wait':''}">${esc(curly(bad?c.note:c.result==='unsure'?c.note.startsWith('We')?c.note:'Needs the words':good(c,m)))}${bad?`<p>${esc(curly(todo(c)))}</p>${plays}`:''}</dd></div>`}).join('')}</dl>`;
 }
 // What is being said at each of the opening frames.
 function saidAt(m,t){
@@ -616,19 +621,19 @@ function saidAt(m,t){
   return now?'“'+now.text+'”':'No words yet';
 }
 function details(m,rows){
-  const hook=rows.find(c=>c.name==='Hook'),end=rows.find(c=>c.name==='Ending'),rest=rows.filter(c=>c!==hook&&c!==end);
-  const [ht,hw]=tagOf(hook),[et,ew]=end.look&&end.result==='you'?['call','Can\'t read it']:tagOf(end),fix=rest.filter(c=>c.result==='fail'||c.result==='almost'),good=rest.filter(c=>c.result==='pass').length;
+  const hook=rows.find(c=>c.name==='Hook'),end=rows.find(c=>c.name==='Ending'),main=rows.filter(c=>c!==hook&&c!==end),look=lookRows(m),rest=[...main,...look.length?[{name:'Brand look',result:look.some(c=>c.short)?'almost':look.some(c=>c.result==='pass')?'pass':'unsure'}]:[]];
+  const [ht,hw]=tagOf(hook),[et,ew]=end.look&&end.result==='you'?['call','Can\'t read it']:tagOf(end),must=main.filter(c=>c.result==='fail'||c.result==='almost'),fix=must.some(c=>c.result==='fail')?must:rest.filter(c=>c.result==='almost'),good=rest.filter(c=>c.result==='pass').length;
   const sum=`<span class="${fix.some(c=>c.result==='fail')?'bad':fix.length?'call':'good'}">${fix.length?fix.length+(fix.some(c=>c.result==='fail')?' to fix':' could be better'):good<rest.length?good+' good':'All good'}</span>`;
   const {spoken,because}=hookSays(hook);
   const asks=hook.ask?`<div class="row" data-pick><button class="b o s" type="button" data-act="no" aria-pressed="${m.stops===false}">Scroll past</button><button class="b o s" type="button" data-act="yes" aria-pressed="${m.stops===true}">I'd stop</button></div>`:'';
   const looks=end.look?`<div class="row" data-pick><button class="b o s" type="button" data-act="endno" aria-pressed="${m.ended===false}">Not there</button><button class="b o s" type="button" data-act="endyes" aria-pressed="${m.ended===true}">Both there</button></div>`:'';
   const phone=canSend(m),claude=(text)=>`<div class="row"><button class="b o s" type="button" data-act="claude">${text}</button><small>${phone?'Choose Claude, then send.':'We copy the picture for you. Paste it there, then send.'}</small></div>`;
-  const bad=c=>c.result==='almost'||c.result==='fail',endTitle=end.result==='unsure'?'The last few seconds':end.result==='you'?'We can\'t read the last screen':end.result==='pass'?'It names you and says what to do':end.note.startsWith('Nothing said')||end.note.startsWith('The last line')?'It ends without an ask':/does not name/.test(end.note)?'Your brand is missing':'The ask is weak';
+  const bad=c=>c.result==='almost'||c.result==='fail',endTitle=end.result==='unsure'?'The last few seconds':end.result==='you'?'We can\'t read the last screen':end.result==='pass'?'It names you and says what to do':end.only?'The colours are off-brand':end.note.startsWith('Nothing said')||end.note.startsWith('The last line')?'It ends without an ask':/does not name/.test(end.note)?'Your brand is missing':'The ask is weak';
   return{jump:`<div class="jump"><button type="button" data-go="hook"><b>Hook</b><span class="${ht}">${hw}</span>${DOWN}</button><button type="button" data-go="ending"><b>Ending</b><span class="${et}">${ew}</span>${DOWN}</button><button type="button" data-go="rest"><b>${rest.length} more</b>${sum}${DOWN}</button></div>`,
   body:`<section class="more" id="hook" data-at="0"><p class="tag">Hook: <span class="${ht}">${hw}</span></p><h2>${spoken?'“'+esc(spoken)+'”':'The first 3 seconds'}</h2><p>${esc(curly(because))}${bad(hook)?`<br><b>Fix:</b> ${esc(curly(todo(hook)))}`:''}${hook.clear?' Would you stop for it?':''}</p>${asks}
   <div class="shots">${m.shots.map((x,i)=>`<button type="button" data-t="${x.t}"><img src="${x.src}" alt=""><b>${clock(x.t)}</b><span>${i&&saidAt(m,x.t)===saidAt(m,m.shots[i-1].t)?'':esc(saidAt(m,x.t))}</span></button>`).join('')}</div>${hook.result==='pass'?'':claude('Ask Claude for new hooks')}</section>
   <section class="more" id="ending" data-at="${Math.max(0,m.D-4)}"><p class="tag">Ending: <span class="${et}">${ew}</span></p><div class="end"><button type="button" data-t="${Math.max(0,m.D-4)}" aria-label="Play the ending"><img src="${m.last}" alt=""></button><div class="try"><h2>${endTitle}</h2><p>${esc(curly(end.note))}</p>${bad(end)?`<p><b>Fix:</b> ${esc(curly(todo(end)))}</p>`:''}${looks}</div></div></section>
-  <section class="more" id="rest"><p class="tag">${rest.length} more: ${sum}</p><h2>The whole reel</h2><div class="film" aria-hidden="true">${m.film.map(x=>`<img src="${x}" alt="">`).join('')}<i></i></div>${facts(rest,m)}<div class="row"><button class="b o s" type="button" data-act="edit">Fix words or brands</button><button class="b o s" type="button" data-act="claude">Ask Claude for a full review</button></div></section><div class="last">${btn('new','Check another reel')}</div>`};
+  <section class="more" id="rest"><p class="tag">${rest.length} more: ${sum}</p><h2>The whole reel</h2><div class="film" aria-hidden="true">${m.film.map(x=>`<img src="${x}" alt="">`).join('')}<i></i></div>${facts(main,m)}${look.length?`<h3>Brand look <small>Nice to improve</small></h3>${facts(look,m)}`:''}<div class="row"><button class="b o s" type="button" data-act="edit">Fix words or brands</button><button class="b o s" type="button" data-act="claude">Ask Claude for a full review</button></div></section><div class="last">${btn('new','Check another reel')}</div>`};
 }
 const STEPS=['Listening','Reading the screen','Checking the hook and ending'];
 let mode='';
@@ -785,10 +790,13 @@ function headlineIn(d){
   const top=Math.max(...all.map(l=>l.tall)),text=all.filter(l=>l.tall>=top*.7).sort((a,b)=>a.y-b.y).map(l=>l.text).join(' ');
   return words(text)>1?[text]:[];
 }
+// Where each clear word sits on the full-size frame, for the font check.
+let readAt=new Map();
+const wordsAt=(d,frame,k)=>(d.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines.flatMap(l=>l.words))).filter(w=>w.confidence>SURE+10&&/^[A-Za-z]{4,}$/.test(w.text)).map(({text,bbox:b})=>({text,frame,x:b.x0/k,y:b.y0/k,w:(b.x1-b.x0)/k,h:(b.y1-b.y0)/k}));
 async function readScreen(ends,starts,brands,signal){
-  if(readFor!==url){readFor=url;readText=new Map()}
+  if(readFor!==url){readFor=url;readText=new Map();readAt=new Map()}
   if(signal.aborted)throw{code:'cancelled'};
-  let reader,over=false,timer;const mine=readText;
+  let reader,over=false,timer;const mine=readText,seenAt=readAt;
   const got=part=>[...mine].filter(([k])=>k.startsWith(part)),lines=part=>[...new Set(got(part).flatMap(([,x])=>x))];
   const enough={end:()=>{const x=onScreen(lines('end'),brands);return x.end&&x.brand},open:()=>false};
   const work=async()=>{
@@ -806,13 +814,13 @@ async function readScreen(ends,starts,brands,signal){
       const d=x.getImageData(0,0,c.width,c.height),q=d.data;
       for(let n=0;n<q.length;n+=4){const g=.2126*q[n]+.7152*q[n+1]+.0722*q[n+2];q[n]=q[n+1]=q[n+2]=way==='white'?255-(Math.min(q[n],q[n+1],q[n+2])-225)*10.2:way==='swap'?255-g:g}
       x.putImageData(d,0,0);
-      const {data}=await reader.recognize(c,{},{text:true,blocks:part==='open'});if(over)return;mine.set(key,part==='open'?headlineIn(data):tidy(data.text));
+      const {data}=await reader.recognize(c,{},{text:true,blocks:true});if(over)return;if(part==='end')seenAt.set(key,wordsAt(data,i,k));mine.set(key,part==='open'?headlineIn(data):tidy(data.text));
     }
   };
   const stop=new Promise(ok=>{timer=setTimeout(ok,READ_MAX);signal.addEventListener('abort',ok,{once:true})});
   try{await Promise.race([work(),stop])}catch{}finally{over=true;clearTimeout(timer);reader?.terminate()}
   if(signal.aborted)throw{code:'cancelled'};
-  return{seen:got('end').length?lines('end'):null,open:got('open').length?lines('open'):null};
+  return{boxes:[...seenAt.values()].flat(),seen:got('end').length?lines('end'):null,open:got('open').length?lines('open'):null};
 }
 const question=m=>`Review this short social video before a person reviews it. Be strict: say what is weak, and do not praise to be kind.
 
@@ -863,6 +871,113 @@ function judge(line){
     }catch{end(null)}
   });
 }
+// ---- Brand look: logo, colours and font on the last screen. Only clearly wrong colours count against the ending. The rest is a nice-to-have. ----
+const boxed=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
+const greys=(src,sx,sy,sw,sh,w,h)=>{const c=boxed(w,h),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,sx,sy,sw,sh,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height).data,g=new Float32Array(c.width*c.height);for(let i=0;i<g.length;i++)g[i]=(.2126*d[4*i]+.7152*d[4*i+1]+.0722*d[4*i+2])/255;return{g,w:c.width,h:c.height}};
+// How alike two patches are, from 0 to 1. A white logo on dark and a dark logo on white both count.
+function match(f,x,y,t,step){
+  let n=0,a=0,b=0,aa=0,bb=0,ab=0;
+  for(let j=0;j<t.h;j+=step)for(let i=(j/step&1)*(step>>1);i<t.w;i+=step){const p=f.g[(y+j)*f.w+x+i],q=t.g[j*t.w+i];n++;a+=p;b+=q;aa+=p*p;bb+=q*q;ab+=p*q}
+  const va=aa/n-a*a/n/n,vb=bb/n-b*b/n/n;return va<.002?0:Math.abs(ab/n-a*b/n/n)/Math.sqrt(va*vb);
+}
+const LOOK=()=>new URL('look/',document.baseURI).href,LOGO_CUT=.65,OFF_CUT=.4,LOGO_WAIT=8000;
+const picOf=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
+let marks=null;
+const loadMarks=()=>marks??=Promise.all(['touch2success','foodhub','poshub'].map(async x=>({look:x,img:await picOf(LOOK()+x+'.png')}))).catch(e=>{marks=null;throw e});
+// A quick pass gives the best place at every size. A small wrong place can win that pass by a hair, so the best five are then compared closely.
+function findLogo(frame,mark){
+  const long=460,k=long/Math.max(frame.width,frame.height),f=greys(frame,0,0,frame.width,frame.height,frame.width*k,frame.height*k),{width:iw,height:ih}=mark.img,cut=w=>greys(mark.img,0,0,iw,ih,w,w*ih/iw),tries=[];
+  for(let w=long*.135;w<Math.min(f.w*.96,long*.54);w*=1.06){
+    const t=cut(w),best={score:0,w};if(t.h<8)continue;
+    for(let y=0;y+t.h<f.h;y+=2)for(let x=0;x+t.w<f.w;x+=2){const s=match(f,x,y,t,3);if(s>best.score)Object.assign(best,{score:s,x,y})}
+    if(best.score>.4)tries.push(best);
+  }
+  for(const at of tries.sort((a,b)=>b.score-a.score).slice(0,5)){
+    let best={score:0};
+    for(let w=at.w*.95;w<at.w*1.06;w++){const t=cut(w);
+      for(let y=Math.max(0,at.y-3);y<=at.y+3&&y+t.h<f.h;y++)for(let x=Math.max(0,at.x-4);x<=at.x+4&&x+t.w<f.w;x++){const s=match(f,x,y,t,1);if(s>best.score)best={score:s,x,y,w:t.w,h:t.h}}}
+    if(best.score>=LOGO_CUT)return{look:mark.look,frame,score:best.score,x:best.x/k,y:best.y/k,w:best.w/k,h:best.h/k};
+  }
+  return null;
+}
+// Looks for each logo on the last frames, a piece at a time so the page keeps moving. Null means there was no time or no logo files.
+async function logoIn(ends,signal){
+  try{
+    const list=await loadMarks(),until=performance.now()+LOGO_WAIT;
+    for(const frame of ends)for(const mark of list){
+      await new Promise(ok=>setTimeout(ok));if(signal.aborted||performance.now()>until)return null;
+      const hit=findLogo(frame,mark);if(hit)return hit;
+    }
+    return{look:''};
+  }catch{return null}
+}
+const hueOf=(r,g,b)=>{const m=Math.max(r,g,b),n=m-Math.min(r,g,b);return n?(m===r?((g-b)/n+6)%6:m===g?(b-r)/n+2:(r-g)/n+4)*60:0};
+const KITS={
+  touch2success:{name:'Touch2Success',logo:'touch2success',say:'teal or green',hues:[[185,28],[110,32],[80,14]]},
+  foodhub:{name:'Foodhub',logo:'foodhub',say:'Foodhub red',hues:[[1,9],[33,9],[43,8],[175,8],[263,14],[283,14]]},
+  poshub:{name:'PosHub',logo:'poshub',say:'PosHub orange',hues:[[18,16]]}};
+KITS.reshub=KITS.mytakeaway=KITS.kiosk=KITS.kitchendisplay=KITS.touch2success;
+KITS.drive2success={...KITS.touch2success,say:'teal, green or red',hues:[...KITS.touch2success.hues,[358,12]]};
+const hueName=(h,v)=>h<14||h>=345?'red':h<42?v<150?'brown':'orange':h<68?'yellow':h<160?'green':h<195?'teal':h<255?'blue':h<290?'purple':'pink';
+// Flat, strong colours decide what the screen mostly is, so food and faces do not. A brand colour counts anywhere, also in small words.
+function coloursOf(frame,hues){
+  const c=boxed(108,108*frame.height/frame.width),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(frame,0,0,c.width,c.height);
+  const d=x.getImageData(0,0,c.width,c.height).data,w=c.width,n=w*c.height,off={};let on=0,any=0,other=0;
+  const flat=(p,q)=>Math.abs(d[p]-d[q])+Math.abs(d[p+1]-d[q+1])+Math.abs(d[p+2]-d[q+2])<12;
+  for(let i=0;i<n-w-1;i++){
+    const p=4*i,[r,g,b]=[d[p],d[p+1],d[p+2]],v=Math.max(r,g,b);if(v-Math.min(r,g,b)<34)continue;
+    const h=hueOf(r,g,b),ours=hues.some(([a,by])=>Math.abs((h-a+540)%360-180)<=by);any+=ours;if(!flat(p,p+4)||!flat(p,p+4*w))continue;if(ours){on++;continue}
+    const name=hueName(h,v);off[name]=(off[name]||0)+1;other++;
+  }
+  return{any:any/n,on:on/n,off:other/n,most:Object.entries(off).sort((a,b)=>b[1]-a[1])[0]?.[0]||''};
+}
+// A word cut out of the frame is laid over the same word drawn in a font.
+function inkOf(p){let lo=1,hi=0;for(const v of p.g){lo=Math.min(lo,v);hi=Math.max(hi,v)}const mid=(lo+hi)/2;let edge=0,all=0;for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++)if(!x||!y||x===p.w-1||y===p.h-1){all++;edge+=p.g[y*p.w+x]>mid}
+  const dark=edge>all/2;let a=p.w,b=0,c=p.h,d=0;for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++)if(p.g[y*p.w+x]>mid!==dark){a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);d=Math.max(d,y)}
+  return b>a&&d>c?{x:a,y:c,w:b-a+1,h:d-c+1,plain:hi-lo>.3}:null}
+function drawn(text,font){const c=boxed(120*text.length+80,220),x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.fillStyle='#000';x.font=font;x.fillText(text,30,150);const p=greys(c,0,0,c.width,c.height,c.width,c.height),k=inkOf(p);return k&&{c,...k}}
+function likeness(frame,word,font){
+  const {x,y,w,h}=word,pad=Math.round(h*.12),sx=Math.max(0,x-pad),sy=Math.max(0,y-pad),sw=Math.min(frame.width-sx,w+2*pad),sh=Math.min(frame.height-sy,h+2*pad);
+  const p=greys(frame,sx,sy,sw,sh,sw,sh),k=inkOf(p),d=drawn(word.text,font);if(!k||!k.plain||!d)return null;
+  const H=36,wide=Math.max(12,Math.round(H*k.w/k.h)),a=greys(frame,sx+k.x,sy+k.y,k.w,k.h,wide,H),b=greys(d.c,d.x,d.y,d.w,d.h,wide,H);
+  return{s:match(a,0,0,b,1),stretch:(k.w/k.h)/(d.w/d.h)};
+}
+const LATO=[900,700,400],LATO_YES=.93,LATO_NO=.905;
+let lato=null;
+const loadLato=()=>lato??=Promise.all(['black','bold','regular'].map(async(x,i)=>{const f=new FontFace('Reel Lato','url('+LOOK()+'lato-'+x+'.ttf)',{weight:LATO[i]});document.fonts.add(await f.load())})).catch(e=>{lato=null;throw e});
+// Compares the clearest words on the last screen with the same words in Lato, which every one of these brands uses. Null means it cannot tell.
+async function isLato(ends,boxes,logo){
+  try{
+    await loadLato();
+    const inLogo=b=>logo?.frame===ends[b.frame]&&b.x<logo.x+logo.w&&b.x+b.w>logo.x&&b.y<logo.y+logo.h&&b.y+b.h>logo.y;
+    const list=boxes.filter(b=>b.h>24&&!inLogo(b)).sort((a,b)=>b.h-a.h).slice(0,8);
+    if(new Set(list.map(b=>b.text.toLowerCase())).size<2)return null;
+    const s=list.map(b=>Math.max(...LATO.map(w=>likeness(ends[b.frame],b,w+' 120px "Reel Lato"')?.s||0))).filter(Boolean).sort((a,b)=>a-b),mid=s[s.length>>1];
+    return s.length<2?null:mid>=LATO_YES?true:mid<LATO_NO?false:null;
+  }catch{return null}
+}
+async function lookOf(ends,boxes,logo,seen,script,brands){
+  const tail=(script.match(/[^.!?\n]+[.!?]*/g)||[]).filter(x=>/[a-z0-9]/i.test(x)).slice(-3).join(' '),named1=brands.find(b=>named(tail,b))||onScreen(seen,brands).brand;
+  const kit=KITS[logo?.look||Object.keys(KITS).find(k=>joined(k)===joined(named1||''))];if(!kit)return null;
+  const blank=f=>{const p=greys(f,0,0,f.width,f.height,24,42).g;return Math.max(...p)-Math.min(...p)<.05};
+  const frame=logo?.frame||ends.find(f=>!blank(f))||ends[0];
+  return{name:kit.name,say:kit.say,logo:logo?.look?KITS[logo.look].name:'',looked:!!logo,colours:coloursOf(frame,kit.hues),lato:await isLato(ends,boxes,logo)};
+}
+// The last screen is mostly some other flat, strong colour. This one does change the ending's result, see rated().
+function offBrand(look){
+  if(!look)return null;
+  const {on,off,most}=look.colours;
+  return off>=OFF_CUT&&off>on?{note:'The last screen is mostly '+most+', not '+look.name+' colours.',fix:'Use '+look.say+' on the last screen.'}:null;
+}
+// Shown apart from the scored checks. "short" is what to do, in a few words.
+function lookRows({look}){
+  if(!look)return[];
+  const {any,on,off,most}=look.colours,row=(name,result,note,short='')=>({name,result,note,short,fix:short&&short[0].toUpperCase()+short.slice(1)+'.'});
+  return[
+    look.logo?row('Logo','pass',look.logo):look.looked?row('Logo','almost','Not found at the end','show the '+look.name+' logo on the last screen'):row('Logo','unsure','We couldn\'t check it'),
+    ...offBrand(look)?[]:[any>=.015&&(on>=off||off<.12)?row('Colours','pass','On brand'):row('Colours','almost',off>=.12?'Mostly '+most:'No brand colour','use '+look.say+' on the last screen')],
+    look.lato?row('Font','pass','Lato'):look.lato===false?row('Font','almost','Not Lato','use the Lato font, like your website'):row('Font','unsure','We couldn\'t tell')];
+}
 const BAD_VIDEO='Save it as an MP4, then add it again.';
 async function run(){
   if(ctl||reading||!file)return;
@@ -871,9 +986,11 @@ async function run(){
     const script=$('script').value.trim(),heard=!!auto&&script===auto.trim(),said=talk,{ends,starts,...m}=await picture(me.signal,said?.gaps);
     if(ctl!==me)return;
     busy(1,.9,20);
-    const {seen,open}=await readScreen(ends,starts,names(),me.signal);
+    const [{seen,open,boxes},logo]=await Promise.all([readScreen(ends,starts,names(),me.signal),logoIn(ends,me.signal)]);
     if(ctl!==me)return;
-    const next={...m,seen,open,talk:said&&{...said,gaps:m.gaps},name,script,heard,lines:heard?timed:script,brands:names(),aud:$('aud').value.trim(),
+    const look=await lookOf(ends,boxes,logo,seen,script,names());
+    if(ctl!==me)return;
+    const next={...m,seen,open,look,talk:said&&{...said,gaps:m.gaps},name,script,heard,lines:heard?timed:script,brands:names(),aud:$('aud').value.trim(),
       shots:starts.map((c,i)=>({t:Math.min([.4,1.5,2.7][i],m.D),src:thumb(c,300)})),last:thumb(ends[0],380)};
     const line=basics(next)[0].line,meaning=judge(line).then(plain=>{next.plain=plain;return true});
     busy(2,1,6);
