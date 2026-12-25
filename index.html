@@ -339,18 +339,20 @@ function opening(open){
   const seen=(open||[]).filter(x=>words(x)>1&&words(x)<=12&&!GREETING.test(x));
   return{pull:seen.find(x=>words(x)>2&&STRONG.slice(0,3).some(p=>p.test(x)))||'',any:[...seen].sort((a,b)=>words(b)-words(a))[0]||''};
 }
+// Added when the meaning model finds the opening close to lines any advert could use. It only warns. It never passes or fails a hook.
+const PLAIN='Look twice: it reads like a line any advert could use. ';
 // Simple measured rules. They do not judge whether the idea is good.
-function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null,stops=null}){
+function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null,stops=null,plain=false}){
   const lines=(script.match(/[^.!?\n]+[.!?]*/g)||[]).map(x=>x.trim()).filter(x=>/[a-z0-9]/i.test(x)),count=words;
   const rows=[],add=(name,result,note,fix='')=>rows.push({name,result,note,fix}),level=(v,good,ok)=>v<=good?'pass':v<=ok?'almost':'fail';
   const YOU='Watch the first 2 seconds. Would a busy owner stop?';
   const secs=Math.round(D),pace=count(script)/D,ratio=W/H;
-  const early=opening(open),SHOW='Open on the viewer\'s problem, a question or a surprise.';
+  let line='';const early=opening(open),SHOW='Open on the viewer\'s problem, a question or a surprise.';
   // Words spoken after 3 seconds are too late to be the hook, so only the screen counts then.
   if(!lines.length||talk?.onset>3){
     const bad=early.any&&problems(early.pull||early.any)[0];
     if(bad)add('Hook',bad.cost>1?'fail':'almost','"'+(early.pull||early.any)+'" on screen '+bad.why+'.',SHOW);
-    else if(early.any)add('Hook','you','"'+(early.pull||early.any)+'" on screen has no clear problems. '+YOU);
+    else if(early.any)add('Hook','you','"'+(line=early.pull||early.any)+'" on screen has no clear problems. '+YOU);
     else if(lines.length)add('Hook','almost','Nothing is said in the first 3 seconds, and no words could be read on screen.','Say or show the hook straight away.');
     else add('Hook','unsure',open?'There is no script, and no words could be read on screen at the start.':'There is no script to check.');
   }else{
@@ -359,20 +361,21 @@ function basics({D,W,H,script,talk,moves,brands=[],seen=null,open=null,stops=nul
     const both=lines[1]&&n+count(lines[1])<=10?first+' '+lines[1]:hook,reason=strong(first)||strong(both);
     const better=lines.slice(1).find(x=>count(x)>=3&&count(x)<=10&&pulls(x)&&!NEXT.test(x)&&!GREETING.test(x)&&!/^(so|and|but|then|or|also)\b/i.test(x));
     const swap=better?'You could start with this line from your script: "'+better+'"':SHOW;
-    const quoted='"'+(n<=3||reason&&!strong(first)?both:pull&&!pulls(first)?hook:first)+'" ';
+    const quote=n<=3||reason&&!strong(first)?both:pull&&!pulls(first)?hook:first,quoted='"'+quote+'" ';
     // The rest of a long opening can wait if its first part makes sense alone, as in "This is your best customer, 12 orders this year".
     const flags=problems(first),bad=flags[0],cost=flags.reduce((a,x)=>a+x.cost,0),part=first.split(/[,;:]| - | \u2013 |\u2014/)[0],breath=n<=16&&count(part)>=3&&count(part)<=10;
     const shows=early.pull&&!problems(early.pull).length&&'but "'+early.pull+'" on screen has no clear problems.';
     if(shows&&(greet||us))add('Hook','almost',quoted+(greet?'is a greeting, ':'is about you, ')+shows,'Say the line on screen instead.');
-    else if(shows&&(bad||!reason||n>10))add('Hook','you','"'+early.pull+'" on screen has no clear problems. '+YOU);
+    else if(shows&&(bad||!reason||n>10))add('Hook','you','"'+(line=early.pull)+'" on screen has no clear problems. '+YOU);
     else if(greet)add('Hook','fail',quoted+'is a greeting, so nothing pulls people in.','Skip the greeting. '+swap);
     else if(us)add('Hook','fail',quoted+'is about you, not the viewer.',swap);
     else if(bad)add('Hook',cost>1?'fail':'almost','"'+first+'" '+bad.why+'.',swap);
     else if(n>10&&!breath)add('Hook',n<=16?'almost':'fail','"'+first+'" is '+n+' words, too many to land in time.','Cut '+(n-10)+(n===11?' word':' words')+' to get it down to 10.');
-    else add('Hook','you',quoted+(reason?'has no clear problems. ':'has no clear problems, but no obvious problem, question or surprise either. ')+YOU);
+    else line=quote,add('Hook','you',quoted+(reason?'has no clear problems. ':'has no clear problems, but no obvious problem, question or surprise either. ')+YOU);
   }
   if(open&&!early.any&&lines.length)rows.at(-1).note+=' No headline could be read on screen at the start, so it may not work with the sound off.';
-  const hook=rows.at(-1);hook.ask=hook.result==='you';
+  const hook=rows.at(-1);hook.ask=hook.result==='you';hook.line=line;
+  if(hook.ask&&plain&&stops==null)hook.note=hook.note.replace(YOU,PLAIN+YOU);
   if(hook.ask&&stops!=null){hook.result=stops?'pass':'almost';hook.note=hook.note.replace(' '+YOU,'')+(stops?' You said a busy owner would stop.':' You said a busy owner would not stop.');hook.fix=stops?'':SHOW}
   const late=talk&&talk.onset>1.5,still=moves===false;
   if(talk||moves!=null)add('First 3 seconds',late&&(still||talk.onset>3)?'fail':late||still?'almost':'pass',
@@ -461,7 +464,7 @@ const CHECKS=[['Hook','A real moment from the viewer\'s day in 10 words or fewer
 const GROUPS=[['Hook and ending','Both must be good',x=>MUST.includes(x)],['Other checks',PASS_MARK+' out of 10 or more overall',x=>!MUST.includes(x)]];
 const WELCOME={
   start:['Is your video ready for review?','Add it to get a score out of 10 and the fixes that matter most.'],
-  reading:['Reading your script','The check starts by itself as soon as this is done. The first time takes longer, because it downloads 44 MB.'],
+  reading:['Reading your script','The check starts by itself as soon as this is done. The first time takes longer, because it downloads 44 MB now and 24 MB during the check.'],
   ready:['Your script is ready','Read it through and fix any wrong words. Then check your video.'],
   none:['No script yet','Type the words people say or read on screen to get a score. Without them, only the picture is checked.'],
   broken:["This video won't open",'Export it as MP4 (H.264), then choose it again.']};
@@ -487,7 +490,7 @@ function show(m){
   for(const c of group){const row=el('div','row'),d=el('div');row.append(el('div','res '+c.result,LABEL[c.result]),d);d.append(el('b','',c.name),el('p','',c.note));
     if(c.fix&&(c.result==='almost'||c.result==='fail')){const p=el('p','fix');p.append(el('i','','Try: '),c.fix);d.append(p)}
     if(c.ask){const t=el('div','times');for(const [text,yes] of [['Yes, they would stop',true],['No, not yet',false]]){const b=el('button','',text);b.type='button';b.setAttribute('aria-pressed',m.stops===yes);
-      b.onclick=()=>{const reply=$('reply')?.value;m.stops=m.stops===yes?null:yes;show(m);if(reply){$('reply').value=reply;$('reply').oninput()}[...$('out').querySelectorAll('[aria-pressed]')][yes?0:1]?.focus()};t.append(b)}d.append(t)}
+      b.onclick=()=>{m.stops=m.stops===yes?null:yes;redraw(m);[...$('out').querySelectorAll('[aria-pressed]')][yes?0:1]?.focus()};t.append(b)}d.append(t)}
     if(c.times){const t=el('div','times');for(const x of c.times){const b=el('button','','Play '+span(x));b.type='button';b.onclick=()=>play(x);t.append(b)}d.append(t)}
     s.append(row)}
   o.append(s)}
@@ -667,6 +670,30 @@ Check the rest:
 10. Short, plain, spoken words?
 
 Start with "Ready for manual review" only if the hook scores 8 or more and 6 and 7 are both good. Otherwise start with "Needs changes". Then give the hook score with the reason for each lost point, the single most useful change, and checks 6 to 10 as Good, Nearly or Fix this, with the second it happens and an exact replacement line where needed. Finish with three stronger hooks under 10 words and one stronger ending that names the brand. You cannot hear the voice, so say a person must check it. Use plain English and never invent facts or prices.`;
+// Compares what the opening line means with lines that were marked weak or strong by hand. Resolves to null when it cannot run,
+// and the check then works without it. The worker closes after each line to give its memory back.
+const JUDGE_MAX=120000,JUDGE_WAIT=6000,judged=new Map();
+let closeJudge=()=>{};
+function judge(line){
+  closeJudge();
+  if(!line||words(line)<3)return Promise.resolve(null);
+  if(judged.has(line))return Promise.resolve(judged.get(line));
+  return new Promise(ok=>{
+    let w,timer;
+    const end=v=>{clearTimeout(timer);w?.terminate();if(v!=null)judged.set(line,v);ok(v)};
+    closeJudge=()=>end(null);timer=setTimeout(closeJudge,JUDGE_MAX);
+    try{
+      w=new Worker(new URL('meaning/judge.js',document.baseURI),{type:'module'});
+      w.onerror=e=>{e.preventDefault();end(null)};w.onmessage=({data})=>end(data.plain);w.postMessage(line);
+    }catch{end(null)}
+  });
+}
+// Draws the result again and keeps a pasted reply and the cursor.
+function redraw(m){
+  const box=$('reply'),reply=box?.value,at=document.activeElement===box?[box.selectionStart,box.selectionEnd]:null;show(m);
+  if(reply){$('reply').value=reply;$('reply').oninput()}
+  if(at){$('reply').focus({preventScroll:true});$('reply').setSelectionRange(...at)}
+}
 const BAD_VIDEO="This browser can't read that video. Export it as MP4 (H.264) and try again.";
 async function run(){
   if(ctl){ctl.abort();return}
@@ -679,7 +706,15 @@ async function run(){
     busy('Reading the screen','Looking for words at the start and end...',100);
     const {seen,open}=await readScreen(ends,starts,names(),me.signal);
     if(ctl!==me)return;
-    report={...m,seen,open,talk:said&&{...said,gaps:m.gaps},name,script,heard,lines:heard?timed:script,brands:names(),aud:$('aud').value.trim()};show(report);
+    const next={...m,seen,open,talk:said&&{...said,gaps:m.gaps},name,script,heard,lines:heard?timed:script,brands:names(),aud:$('aud').value.trim()};
+    const line=basics(next)[0].line,meaning=judge(line).then(plain=>{next.plain=plain===true;return true});
+    if(line)busy('Checking the opening line','The first time takes longer, because it downloads 24 MB.',100);
+    // A slow first download must not hold up the result, so the warning can also be added later.
+    const done=await Promise.race([meaning,new Promise(ok=>{setTimeout(ok,JUDGE_WAIT,false);me.signal.addEventListener('abort',ok,{once:true})})]);
+    if(me.signal.aborted){closeJudge();throw{code:'cancelled'}}
+    if(ctl!==me)return;
+    report=next;show(report);
+    if(!done)meaning.then(()=>{if(next.plain&&report===next&&!ctl)redraw(next)});
   }catch(e){
     if(ctl!==me)return;
     if(old)show(old);

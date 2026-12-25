@@ -18,3 +18,11 @@ These read the words shown at the end of the video, on the device.
 | --- | --- |
 | [Tesseract.js](https://github.com/naptha/tesseract.js) 7.0.0 (`tesseract.esm.min.js`, `worker.min.js`), changed only to remove the source map links | [Apache 2.0](licenses/tesseract.txt) |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) (`tesseract-core-simd-lstm.wasm.js`) and its English data (`eng.traineddata.gz`) | [Apache 2.0](licenses/tesseract.txt) |
+
+## Open-source parts in `meaning/`
+
+These compare the opening line with lines marked weak or strong, on the device. The result only adds a warning.
+
+| Part | Licence |
+| --- | --- |
+| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) language model, converted to ONNX by [Xenova](https://huggingface.co/Xenova/all-MiniLM-L6-v2) (`model/`) | [Apache 2.0](licenses/minilm.txt) |
